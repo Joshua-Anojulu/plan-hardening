@@ -1,0 +1,10 @@
+# Shell scripts and the files parsed by them MUST be LF, or a Windows checkout produces CRLF
+# and bash on Linux/CI dies with "\r: command not found" — a failure that looks like a syntax
+# error in a script that is actually fine.
+*.sh      text eol=lf
+*.toml    text eol=lf
+*.yml     text eol=lf
+*.md      text eol=lf
+
+# Default: normalise to LF in the repository, let git decide the working copy.
+* text=auto

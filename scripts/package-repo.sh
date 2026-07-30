@@ -47,6 +47,7 @@ copy "$ROOT/packaging/README.md"                      "$TARGET/README.md"
 copy "$ROOT/packaging/LICENSE"                        "$TARGET/LICENSE"
 copy "$ROOT/packaging/THIRD-PARTY-NOTICES.md"         "$TARGET/THIRD-PARTY-NOTICES.md"
 copy "$ROOT/packaging/gitignore"                      "$TARGET/.gitignore"
+copy "$ROOT/packaging/gitattributes"                   "$TARGET/.gitattributes"
 copy "$ROOT/packaging/reviewer-endpoints.example.toml" "$TARGET/reviewer-endpoints.example.toml"
 copy "$ROOT/packaging/workflows/drift-check.yml"      "$TARGET/.github/workflows/drift-check.yml"
 
