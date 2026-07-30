@@ -1,0 +1,30 @@
+name: drift-check
+
+# The bundle is copied into four skill directories, so the thing most likely to rot is
+# consistency between them. This runs the quota-free mechanical suite on every push:
+# no reviewer CLI, no API key, no network.
+on:
+  push:
+  pull_request:
+
+jobs:
+  mechanical:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'   # 3.11+ required: validate-provenance.sh uses stdlib tomllib
+
+      - name: Install parser dependency
+        run: pip install pyyaml   # provenance front matter is parsed, never regexed
+
+      - name: Bundle drift check
+        run: bash scripts/sync-reviewers.sh --check
+
+      - name: Mechanical test matrix
+        run: bash scripts/test-matrix.sh
+
+      - name: Plan-only runner acceptance (hostile mock + mutations, no network egress)
+        run: bash scripts/acceptance-plainapi.sh

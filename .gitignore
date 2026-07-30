@@ -1,0 +1,20 @@
+# NEVER commit real endpoint config. It is user-local and names your providers.
+reviewer-endpoints.toml
+
+# Runtime / orchestrator state
+.omc/
+.codegraph
+.backup-*/
+
+# Packaging and sync intermediates
+.scripts.staging.*/
+.scripts.retired.*/
+
+# Test captures
+accept-*/
+captures/
+
+# OS noise
+.DS_Store
+Thumbs.db
+desktop.ini

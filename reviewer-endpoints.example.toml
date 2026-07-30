@@ -1,0 +1,31 @@
+# Copy to ~/.claude/skills/reviewer-endpoints.toml and edit. NEVER commit the real file.
+#
+# `credential_env` is the NAME of an environment variable, never the secret itself.
+#
+# `trust` and `selection` are NOT stored here — they are DERIVED at load time. A profile that
+# declares its own privilege is a self-signed certificate, so a stated `selection` may only
+# RESTRICT what derivation grants; claiming more is rejected as malformed. Inspect what you
+# actually get with:  scripts/plain-api-runner.sh profiles
+#
+# TOML gotcha: inline tables must fit on ONE line, so `consent` is a sub-table.
+
+[profile.local-ollama]
+adapter        = "ollama"
+base_url       = "http://127.0.0.1:11434"   # numeric literal only — "localhost" is refused,
+model          = "qwen3:8b"                 # so DNS never participates in a trust decision
+routing_policy = "direct"
+
+[profile.deepseek]
+adapter        = "openai-compatible"
+base_url       = "https://api.deepseek.com/v1"
+model          = "deepseek-chat"
+credential_env = "DEEPSEEK_API_KEY"
+routing_policy = "direct"
+selection      = "explicit-only"
+
+[profile.deepseek.consent]
+origin         = "https://api.deepseek.com"
+model          = "deepseek-chat"
+routing_policy = "direct"
+downstream     = "deepseek"
+granted        = "2026-01-01"
