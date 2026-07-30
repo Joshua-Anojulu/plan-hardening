@@ -33,7 +33,10 @@ command -v "$PY" >/dev/null 2>&1 || {
   echo "validate-provenance: no python interpreter — failing closed" >&2; exit 2; }
 
 # Single source of truth for the body hash.
-CURRENT_HASH="$("$HERE/plan-hash.sh" "$FILE")" || {
+# Invoked via `bash`, not directly: a checkout that loses the executable bit (Windows clones
+# with core.filemode=false, zip downloads) would otherwise fail here with a bare "Permission
+# denied" and exit 2 — which reads as "blocked", not "your scripts aren't executable".
+CURRENT_HASH="$(bash "$HERE/plan-hash.sh" "$FILE")" || {
   echo "validate-provenance: plan-hash.sh failed" >&2; exit 2; }
 
 "$PY" - "$FILE" "$CURRENT_HASH" "$MODE" <<'PYEOF'

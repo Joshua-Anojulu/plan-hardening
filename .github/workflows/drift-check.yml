@@ -20,6 +20,19 @@ jobs:
       - name: Install parser dependency
         run: pip install pyyaml   # provenance front matter is parsed, never regexed
 
+      - name: Shell scripts must be executable
+        # Windows clones default to core.filemode=false, so a chmod +x never reaches git and
+        # every script lands as 100644. On Linux that surfaces as "Permission denied" deep
+        # inside a helper, which looks like a logic failure rather than a mode problem.
+        run: |
+          bad=$(git ls-files -s '*.sh' | awk '$1 != "100755" {print $4}')
+          if [ -n "$bad" ]; then
+            echo "Not executable in git:"; echo "$bad"
+            echo "Fix: git update-index --chmod=+x <files>"
+            exit 1
+          fi
+          echo "all tracked .sh are mode 100755"
+
       - name: Bundle drift check
         run: bash scripts/sync-reviewers.sh --check
 
