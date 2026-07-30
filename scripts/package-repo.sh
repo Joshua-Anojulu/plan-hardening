@@ -22,7 +22,7 @@ TARGET="${1:-$HOME/OneDrive/Documents/plan-hardening}"
 MODE="${2:-package}"
 [ "$TARGET" = "--check" ] && { TARGET="$HOME/OneDrive/Documents/plan-hardening"; MODE="--check"; }
 
-SKILLS=(codex-review grill-me-codex grill-with-docs-codex codex-build)
+SKILLS=(plan-review grill-me-review grill-with-docs-review plan-build)
 SCRIPTS=(plan-hash.sh parse-verdict.sh validate-attempt.sh validate-attempt-plainapi.sh
          validate-provenance.sh plain-api-runner.sh sync-reviewers.sh test-matrix.sh
          acceptance-readonly.sh acceptance-plainapi.sh package-repo.sh)
@@ -67,9 +67,22 @@ for sk in "${SKILLS[@]}"; do
 done
 
 # The plan + full review argument. These are the evidence that the method works, so they ship
-# as documentation rather than being tidied away.
+# as documentation rather than being tidied away — but SCRUBBED. The reviewer cited files by
+# absolute path, so the raw logs carry ~80 occurrences of the author's home directory. That is
+# permanent once public, so the transform happens HERE, on the way out: the local originals keep
+# full fidelity as dev artifacts, and only sanitised copies are published.
+scrub_doc() { # $1=src  -> writes sanitised content to stdout
+  sed -e 's#[A-Za-z]:[\/]Users[\/][^ )"`]*[\/]\.claude[\/]skills#<skills-dir>#g'       -e 's#/[A-Za-z]:/Users/[^ )"`]*/\.claude/skills#<skills-dir>#g'       -e 's#[A-Za-z]:[\/]Users[\/][A-Za-z0-9._-]*#<home>#g'       -e 's#/[A-Za-z]:/Users/[A-Za-z0-9._-]*#<home>#g' "$1"
+}
 for d in "${DOCS[@]}"; do
-  [ -f "$ROOT/$d" ] && copy "$ROOT/$d" "$TARGET/docs/$d"
+  [ -f "$ROOT/$d" ] || continue
+  if [ "$MODE" = "--check" ]; then
+    if [ ! -f "$TARGET/docs/$d" ]; then echo "MISSING   docs/$d" >&2; drift=$((drift+1))
+    elif ! scrub_doc "$ROOT/$d" | cmp -s - "$TARGET/docs/$d"; then
+      echo "DRIFT     docs/$d" >&2; drift=$((drift+1)); fi
+  else
+    mkdir -p "$TARGET/docs"; scrub_doc "$ROOT/$d" > "$TARGET/docs/$d"
+  fi
 done
 
 if [ "$MODE" = "--check" ]; then

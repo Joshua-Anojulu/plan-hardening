@@ -1,6 +1,6 @@
 ---
-name: grill-with-docs-codex
-description: Two-act plan hardening with living documentation. ACT 1 (you ↔ Claude) — Claude interviews you relentlessly about a plan, one question at a time, challenging it against your project's existing domain model and glossary (CONTEXT.md), sharpening fuzzy terms, stress-testing with concrete scenarios, cross-referencing code, and updating CONTEXT.md + ADRs inline as decisions crystallise. ACT 2 (Claude ↔ a second model) — Claude writes the locked plan to PLAN.md and an adversarial reviewer (OpenAI Codex by default; any verified adapter in REVIEWERS.md) attacks it in a read-only sandbox (VERDICT:APPROVED/REVISE), Claude revises and re-submits to the SAME session until APPROVED or a MAX_ROUNDS cap, then you sign off before any code. If the reviewer becomes unavailable — exhausted credits above all — the loop stops and offers a switch to another verified reviewer rather than silently degrading. Use when the user says "/grill-with-docs-codex", "grill me against the docs then have codex review", "stress-test this against our domain model then get a second model on it", or is about to build something high-stakes in a project with established terminology/ADRs and wants alignment, documentation, AND a cross-model sanity check. Builds on Matt Pocock's grill-with-docs (MIT). NOT for reviewing already-written code (use /codex:review) and NOT for trivial changes.
+name: grill-with-docs-review
+description: Two-act plan hardening with living documentation. ACT 1 (you ↔ Claude) — Claude interviews you relentlessly about a plan, one question at a time, challenging it against your project's existing domain model and glossary (CONTEXT.md), sharpening fuzzy terms, stress-testing with concrete scenarios, cross-referencing code, and updating CONTEXT.md + ADRs inline as decisions crystallise. ACT 2 (Claude ↔ a second model) — Claude writes the locked plan to PLAN.md and an adversarial reviewer (OpenAI Codex by default; any verified adapter in REVIEWERS.md) attacks it in a read-only sandbox (VERDICT:APPROVED/REVISE), Claude revises and re-submits to the SAME session until APPROVED or a MAX_ROUNDS cap, then you sign off before any code. If the reviewer becomes unavailable — exhausted credits above all — the loop stops and offers a switch to another verified reviewer rather than silently degrading. Use when the user says "/grill-with-docs-review", "grill me against the docs then have codex review", "stress-test this against our domain model then get a second model on it", or is about to build something high-stakes in a project with established terminology/ADRs and wants alignment, documentation, AND a cross-model sanity check. Builds on Matt Pocock's grill-with-docs (MIT). NOT for reviewing already-written code (use /codex:review) and NOT for trivial changes.
 ---
 
 # Grill-with-Docs-Codex — Grill Against Your Domain, Then Get Reviewed
@@ -160,7 +160,7 @@ Echo resolved values first. **Resolve `PLAN_FILE`/`LOG_FILE` to real paths and i
 
 **This skill requires `grounding: repo` reviewers. `plan-only` rows are rejected — before any probe and before any consent prompt.** The whole point here is that the reviewer challenges the plan against `CONTEXT.md`, the ADRs and the existing domain model; a plan-only reviewer receives a plan snapshot and none of that, so it would appear to do the job while structurally unable to. Rejecting it up front also means no endpoint is contacted and no consent is sought for a reviewer that was never eligible.
 
-If the user explicitly names a `plan-only` reviewer, say plainly that this skill cannot use it and offer `/grill-me-codex` or `/codex-review`, which can.
+If the user explicitly names a `plan-only` reviewer, say plainly that this skill cannot use it and offer `/grill-me-review` or `/plan-review`, which can.
 
 1. Explicit `reviewer=<id>` → use it **if it is `grounding: repo`**. A `trust: custom` row requires displaying its exact commands, cwd and env changes plus explicit confirmation. **Custom rows are never auto-probed.**
 2. Else the first `grounding: repo` row that is `selection: auto`, `status: verified`, whose `probe` succeeds, **and** whose observed version is inside `verified_versions`. Outside that range fails closed to `UNVERIFIED` and is skipped.
@@ -218,7 +218,7 @@ captured, record the verbatim pattern in `REVIEWERS.md` and it graduates to `ter
 
 **State the provenance cost before switching, every time.** A switch is not free: leaving a
 repo-grounded, qualifying reviewer for a plan-only or non-qualifying one means the final approval can
-no longer license `approved-final`, so `codex-build` will require confirmation. The user should be
+no longer license `approved-final`, so `plan-build` will require confirmation. The user should be
 choosing a weaker artifact knowingly, not discovering it at resolution.
 
 **No retry is automatic.** One *user-authorised* retry per adapter per round, then switch or stop only. `MAX_ATTEMPTS` bounds a user who keeps choosing retry.
@@ -229,9 +229,9 @@ choosing a weaker artifact knowingly, not discovering it at resolution.
 
 Finalise provenance in `PLAN_FILE` first: `final_body_cross_model_approved: true` **only** for an independent `APPROVED` over the hash of the **final** body (record `final_body_sha256`); `historical_cross_model_review` only where a verdict is bound to a recorded hash; set `status` (`approved-final` | `approved-stale` | `reviewed-unapproved` | `deadlocked` | `aborted` | `degraded-only` | `none` | `malformed`).
 
-- **APPROVED:** present final plan + 3-bullet summary of what the two acts improved + round count. **Language rule: "cross-model" unqualified only when `final_body_cross_model_approved` is true** — historical-only is "reviewed by `<id>` on an earlier draft"; degraded rounds are named as same-model. Ask: implement now — Codex builds it (`/codex-build`), Claude builds it, or stop? No code during either act.
+- **APPROVED:** present final plan + 3-bullet summary of what the two acts improved + round count. **Language rule: "cross-model" unqualified only when `final_body_cross_model_approved` is true** — historical-only is "reviewed by `<id>` on an earlier draft"; degraded rounds are named as same-model. Ask: implement now — Codex builds it (`/plan-build`), Claude builds it, or stop? No code during either act.
 - **Deadlock (cap hit, no APPROVED):** list unresolved points + Claude's counter-position; hand to user. Don't fake convergence.
-- **Act 3 (optional):** user picks Codex → invoke `codex-build` with `SPEC_FILE=PLAN_FILE` and the same `LOG_FILE`. Roles flip: Codex writes with full access, Claude reviews the diff + runs the proof; build rounds append to the same log. `codex-build` reads the provenance block and requires confirmation for anything short of `approved-final`.
+- **Act 3 (optional):** user picks Codex → invoke `plan-build` with `SPEC_FILE=PLAN_FILE` and the same `LOG_FILE`. Roles flip: Codex writes with full access, Claude reviews the diff + runs the proof; build rounds append to the same log. `plan-build` reads the provenance block and requires confirmation for anything short of `approved-final`.
 
 ---
 

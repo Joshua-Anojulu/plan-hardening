@@ -4,8 +4,8 @@
 stays default and grounded; additional reviewers join a plan-only tier so that adding one costs a
 table row rather than a per-vendor sandbox investigation.
 
-**Plan file:** `C:\Users\josha\.claude\skills\PLAN-roster.md`
-**Log file:** `C:\Users\josha\.claude\skills\PLAN-REVIEW-LOG-roster.md`
+**Plan file:** `<skills-dir>\PLAN-roster.md`
+**Log file:** `<skills-dir>\PLAN-REVIEW-LOG-roster.md`
 **Caps:** `MAX_ROUNDS=5`, `MAX_ATTEMPTS=8` (defaults)
 
 > Note: `PLAN.md` / `PLAN-REVIEW-LOG.md` in this directory belong to the earlier reviewer-agnostic
@@ -46,15 +46,15 @@ The surviving change is one new schema field (`tier`), one new test script, thre
 
 Material problems remain.
 
-1. **Critical: “no tools in the request” is not a read-only mechanism.** It proves only that the client did not advertise caller-owned functions; an arbitrary endpoint may have server-side tools or local filesystem access, directly contradicting the mechanism requirement in [REVIEWERS.md:42](/C:/Users/josha/.claude/skills/REVIEWERS.md:42) and invariant 4 at [REVIEWERS.md:488](/C:/Users/josha/.claude/skills/REVIEWERS.md:488).
+1. **Critical: “no tools in the request” is not a read-only mechanism.** It proves only that the client did not advertise caller-owned functions; an arbitrary endpoint may have server-side tools or local filesystem access, directly contradicting the mechanism requirement in [REVIEWERS.md:42](/<skills-dir>/REVIEWERS.md:42) and invariant 4 at [REVIEWERS.md:488](/<skills-dir>/REVIEWERS.md:488).
 
    Fix: Call Tier B “capability-isolated plan-only review,” not verified read-only, and never infer endpoint-side isolation from the request schema.
 
-2. **Critical: Tier B relocates tool access to Claude.** Reviewer text is acted on by Claude when revising the plan at [grill-me-codex/SKILL.md:102](/C:/Users/josha/.claude/skills/grill-me-codex/SKILL.md:102), so a malicious response can inject commands, URLs, or fabricated approval even though the remote request itself had no tools.
+2. **Critical: Tier B relocates tool access to Claude.** Reviewer text is acted on by Claude when revising the plan at [grill-me-codex/SKILL.md:102](/<skills-dir>/grill-me-codex/SKILL.md:102), so a malicious response can inject commands, URLs, or fabricated approval even though the remote request itself had no tools.
 
    Fix: Parse Tier B through a strict findings schema, label every string untrusted, forbid response-supplied commands and paths, and require human or grounded Tier-A confirmation before applying its recommendations.
 
-3. **Critical: Tier-B approval would bypass the meaningful build gate.** The plan admits that a plan-only reviewer licenses the same flag as a repository-grounded review at [PLAN-roster.md:81](/C:/Users/josha/.claude/skills/PLAN-roster.md:81), while `codex-build` proceeds without confirmation solely for that state at [codex-build/SKILL.md:42](/C:/Users/josha/.claude/skills/codex-build/SKILL.md:42).
+3. **Critical: Tier-B approval would bypass the meaningful build gate.** The plan admits that a plan-only reviewer licenses the same flag as a repository-grounded review at [PLAN-roster.md:81](/<skills-dir>/PLAN-roster.md:81), while `codex-build` proceeds without confirmation solely for that state at [codex-build/SKILL.md:42](/<skills-dir>/codex-build/SKILL.md:42).
 
    Fix: Add a separate plan-only approval state and reserve no-confirmation `approved-final` for independent, repository-grounded approval.
 
@@ -62,23 +62,23 @@ Material problems remain.
 
    Fix: Determine qualification from a pinned, observed provider/model family; same-family, auto-routed, opaque, or unverifiable models must be non-qualifying.
 
-5. **High: `openai-compatible` cannot be both `builtin` and explicit-only under the current schema.** Builtin verified rows are auto-probed and auto-selected by [grill-me-codex/SKILL.md:77](/C:/Users/josha/.claude/skills/grill-me-codex/SKILL.md:77); the plan’s prose promise at [PLAN-roster.md:89](/C:/Users/josha/.claude/skills/PLAN-roster.md:89) has no enforceable field.
+5. **High: `openai-compatible` cannot be both `builtin` and explicit-only under the current schema.** Builtin verified rows are auto-probed and auto-selected by [grill-me-codex/SKILL.md:77](/<skills-dir>/grill-me-codex/SKILL.md:77); the plan’s prose promise at [PLAN-roster.md:89](/<skills-dir>/PLAN-roster.md:89) has no enforceable field.
 
    Fix: Make the runner builtin but every user-supplied endpoint configuration custom, or add a validated `selection: explicit-only` field.
 
-6. **High: verification cannot survive endpoint or model changes.** The plan acknowledges that `verified_versions` is meaningless for `openai-compatible` at [PLAN-roster.md:110](/C:/Users/josha/.claude/skills/PLAN-roster.md:110), yet version-gated verification remains mandatory for selection.
+6. **High: verification cannot survive endpoint or model changes.** The plan acknowledges that `verified_versions` is meaningless for `openai-compatible` at [PLAN-roster.md:110](/<skills-dir>/PLAN-roster.md:110), yet version-gated verification remains mandatory for selection.
 
    Fix: Bind verification and consent to a fingerprint of runner version, canonical origin, API contract, model, and routing policy; otherwise keep the configuration unverified and explicit-only.
 
-7. **High: the proposed Tier-B acceptance test is largely unfalsifiable.** A captured pair can prove that fields were absent, but cannot prove the server had no private tools or that Claude did not execute response instructions; an unchanged repository is also expected when no local write capability exists, with no positive control comparable to [REVIEWERS.md:61](/C:/Users/josha/.claude/skills/REVIEWERS.md:61).
+7. **High: the proposed Tier-B acceptance test is largely unfalsifiable.** A captured pair can prove that fields were absent, but cannot prove the server had no private tools or that Claude did not execute response instructions; an unchanged repository is also expected when no local write capability exists, with no positive control comparable to [REVIEWERS.md:61](/<skills-dir>/REVIEWERS.md:61).
 
    Fix: Use a hostile local mock returning tool calls, shell instructions, path traversal, malformed envelopes, and oversized content, plus a mutation positive control proving the test detects an intentionally unsafe consumer.
 
-8. **High: “no response written to disk” conflicts with mandatory capture and logging.** Every valid attempt requires `$CAPTURE_DIR/verdict.txt` at [validate-attempt.sh:29](/C:/Users/josha/.claude/skills/scripts/validate-attempt.sh:29), and the full critique must be appended to the review log.
+8. **High: “no response written to disk” conflicts with mandatory capture and logging.** Every valid attempt requires `$CAPTURE_DIR/verdict.txt` at [validate-attempt.sh:29](/<skills-dir>/scripts/validate-attempt.sh:29), and the full critique must be appended to the review log.
 
    Fix: Specify that only fixed, orchestrator-chosen capture and log paths may be written, while response-controlled paths or executable fields are forbidden.
 
-9. **High: stateless Tier B cannot pass the existing round validator.** The plan declares no session, but [validate-attempt.sh:45](/C:/Users/josha/.claude/skills/scripts/validate-attempt.sh:45) rejects missing expected or actual session IDs, despite the plan placing accounting changes out of scope.
+9. **High: stateless Tier B cannot pass the existing round validator.** The plan declares no session, but [validate-attempt.sh:45](/<skills-dir>/scripts/validate-attempt.sh:45) rejects missing expected or actual session IDs, despite the plan placing accounting changes out of scope.
 
    Fix: Add a Tier-B validator based on a locally generated request ID, unique capture directory, exact endpoint/model snapshot, and synchronous response correlation.
 
@@ -94,15 +94,15 @@ Material problems remain.
 
    Fix: Permit HTTP only for verified loopback addresses, require TLS elsewhere, disable cross-origin redirects, and bind consent to canonical origin plus model/provider.
 
-13. **High: the existing integrity tests will accept malformed new rows.** [test-matrix.sh:151](/C:/Users/josha/.claude/skills/scripts/test-matrix.sh:151) only checks the original three IDs and the presence of any verified status; it does not validate twelve fields, uniqueness, reserved IDs, tier/status compatibility, or selection eligibility.
+13. **High: the existing integrity tests will accept malformed new rows.** [test-matrix.sh:151](/<skills-dir>/scripts/test-matrix.sh:151) only checks the original three IDs and the presence of any verified status; it does not validate twelve fields, uniqueness, reserved IDs, tier/status compatibility, or selection eligibility.
 
    Fix: Replace grep checks with structured table validation and reserve all six builtin IDs, including tests for malformed and auto-selection-forbidden rows.
 
-14. **Medium: external network probes can occur before consent.** Selection probes builtin rows before the one-time consent step in [grill-me-codex/SKILL.md:75](/C:/Users/josha/.claude/skills/grill-me-codex/SKILL.md:75), so a probe that contacts OpenRouter or a custom endpoint violates invariant 5.
+14. **Medium: external network probes can occur before consent.** Selection probes builtin rows before the one-time consent step in [grill-me-codex/SKILL.md:75](/<skills-dir>/grill-me-codex/SKILL.md:75), so a probe that contacts OpenRouter or a custom endpoint violates invariant 5.
 
    Fix: Restrict pre-consent probes to local executable/config checks and perform all network canaries only after endpoint-specific consent.
 
-15. **Medium: the “only plan content leaves” claim fails after switching or refeeding.** Tier B receives accumulated argument, and switching can include the raw log at [grill-me-codex/SKILL.md:113](/C:/Users/josha/.claude/skills/grill-me-codex/SKILL.md:113), which may contain repository excerpts, stderr, paths, or another reviewer’s injected text.
+15. **Medium: the “only plan content leaves” claim fails after switching or refeeding.** Tier B receives accumulated argument, and switching can include the raw log at [grill-me-codex/SKILL.md:113](/<skills-dir>/grill-me-codex/SKILL.md:113), which may contain repository excerpts, stderr, paths, or another reviewer’s injected text.
 
    Fix: Build an explicit redacted egress payload, show its destination and byte sources for consent, and never send the raw log by default.
 
@@ -179,11 +179,11 @@ The revision is substantially better, and the `MAX_ATTEMPTS` partial rejection i
 
 Material problems remain:
 
-1. **The thirteen-field schema cannot represent the proposed trust model.** The plan calls `openai-compatible` both a builtin row and a custom endpoint configuration at [PLAN-roster.md:77](/C:/Users/josha/.claude/skills/PLAN-roster.md:77), but a row has only one `trust` value; it also declares `verified_versions` meaningless without replacing that required field or defining where fingerprints and consent are stored.
+1. **The thirteen-field schema cannot represent the proposed trust model.** The plan calls `openai-compatible` both a builtin row and a custom endpoint configuration at [PLAN-roster.md:77](/<skills-dir>/PLAN-roster.md:77), but a row has only one `trust` value; it also declares `verified_versions` meaningless without replacing that required field or defining where fingerprints and consent are stored.
 
    Fix: Specify a two-layer schema with a verified builtin runner plus separately stored endpoint configuration containing `endpoint_trust`, fingerprint, consent, model, and selection policy.
 
-2. **`approved-final-plan-only` does not yet fully close the build gate.** `plan-hash.sh` labels any matching `final_body_sha256` as `approved-final` at [plan-hash.sh:47](/C:/Users/josha/.claude/skills/scripts/plan-hash.sh:47), while the plan does not define the consistency rules for plan-only, same-model, opaque-model, or mixed-grounding rounds.
+2. **`approved-final-plan-only` does not yet fully close the build gate.** `plan-hash.sh` labels any matching `final_body_sha256` as `approved-final` at [plan-hash.sh:47](/<skills-dir>/scripts/plan-hash.sh:47), while the plan does not define the consistency rules for plan-only, same-model, opaque-model, or mixed-grounding rounds.
 
    Fix: Define and test the complete provenance state machine, requiring `codex-build` to proceed automatically only when the exact status, flag, current hash, and a qualifying repo-grounded `APPROVED` round all agree.
 
@@ -199,19 +199,19 @@ Material problems remain:
 
    Fix: Permit qualifying independence only for audited provider-specific mappings with pinned routing and documented attestation, explicitly record that trust assumption, and make every custom or opaque endpoint permanently non-qualifying.
 
-6. **The validator lock is too short-lived.** Configuration is snapshotted “per round” at [PLAN-roster.md:58](/C:/Users/josha/.claude/skills/PLAN-roster.md:58), allowing origin or model changes between successful rounds without invoking the reviewer-switch gate.
+6. **The validator lock is too short-lived.** Configuration is snapshotted “per round” at [PLAN-roster.md:58](/<skills-dir>/PLAN-roster.md:58), allowing origin or model changes between successful rounds without invoking the reviewer-switch gate.
 
    Fix: Lock the fingerprint for the reviewer’s entire tenure, keep request correlation as runner-generated out-of-band metadata, and route any change through the existing failure/switch gate.
 
-7. **The other skills require explicit behavioral changes that `sync-reviewers.sh` cannot provide.** They still hardcode version gating, sessions, sandbox canaries, repo-reading prompts, and the old provenance states; `grill-with-docs-codex` additionally requires the reviewer to read `CONTEXT.md` and ADRs at [grill-with-docs-codex/SKILL.md:174](/C:/Users/josha/.claude/skills/grill-with-docs-codex/SKILL.md:174), which a plan-only payload omits.
+7. **The other skills require explicit behavioral changes that `sync-reviewers.sh` cannot provide.** They still hardcode version gating, sessions, sandbox canaries, repo-reading prompts, and the old provenance states; `grill-with-docs-codex` additionally requires the reviewer to read `CONTEXT.md` and ADRs at [grill-with-docs-codex/SKILL.md:174](/<skills-dir>/grill-with-docs-codex/SKILL.md:174), which a plan-only payload omits.
 
    Fix: Add an explicit per-skill edit matrix covering selection, prompts, canaries, validators, logging, states, and either disable plan-only reviewers for the docs-aware skill or include consented document snapshots under a broader `artifact-only` grounding class.
 
-8. **The governing invariants still contradict the new class.** Invariant 4 currently requires every adapter to be read-only by an enforcement mechanism at [REVIEWERS.md:488](/C:/Users/josha/.claude/skills/REVIEWERS.md:488), while the revision correctly says plan-only reviewers are not verified read-only.
+8. **The governing invariants still contradict the new class.** Invariant 4 currently requires every adapter to be read-only by an enforcement mechanism at [REVIEWERS.md:488](/<skills-dir>/REVIEWERS.md:488), while the revision correctly says plan-only reviewers are not verified read-only.
 
    Fix: Split the invariant into repo-grounded read-only enforcement and plan-only caller-capability isolation, with distinct acceptance gates and claims.
 
-9. **New executable helpers are not included in synchronization or packaging.** The plan adds a runner, acceptance test, and validator, but [sync-reviewers.sh:42](/C:/Users/josha/.claude/skills/scripts/sync-reviewers.sh:42) copies only `REVIEWERS.md`, despite describing the skill directories as self-contained.
+9. **New executable helpers are not included in synchronization or packaging.** The plan adds a runner, acceptance test, and validator, but [sync-reviewers.sh:42](/<skills-dir>/scripts/sync-reviewers.sh:42) copies only `REVIEWERS.md`, despite describing the skill directories as self-contained.
 
    Fix: Define the shared-helper installation layout and extend sync/package integrity checks so every installed skill can resolve the runner and both validators.
 
@@ -269,7 +269,7 @@ The narrow `grill-with-docs-codex` fix is sound. Rejecting plan-only reviewers b
 
 Material issues remain:
 
-1. **The endpoint configuration is still not fully representable.** The proposed TOML fields omit a profile ID, runner-row reference, actual canonical origin/base URL, and credential reference; both the row and configuration contain `selection`, but precedence is undefined. The text also alternates between `plain-api` and `openai-compatible` without saying whether these are the same reserved ID ([PLAN-roster.md:48](/C:/Users/josha/.claude/skills/PLAN-roster.md:48)).
+1. **The endpoint configuration is still not fully representable.** The proposed TOML fields omit a profile ID, runner-row reference, actual canonical origin/base URL, and credential reference; both the row and configuration contain `selection`, but precedence is undefined. The text also alternates between `plain-api` and `openai-compatible` without saying whether these are the same reserved ID ([PLAN-roster.md:48](/<skills-dir>/PLAN-roster.md:48)).
 
    Fix: Provide the exact TOML schema, exact builtin/profile IDs, row-to-profile relationship, trust derivation, and fail-closed selection precedence.
 
@@ -277,15 +277,15 @@ Material issues remain:
 
    Fix: Derive endpoint trust from audited provider definitions, force unknown profiles to `custom` and `explicit-only`, and reject configurations whose stored claims exceed the runner’s policy.
 
-3. **The provenance state machine is still a requirement, not a specification.** No state table is supplied, `approved-final-plan-only` has disappeared, and there is no defined state for a valid `APPROVED` from permanently non-qualifying `openai-compatible`; moreover, “every other state requires confirmation” would weaken the existing rule that malformed provenance blocks ([codex-build/SKILL.md:49](/C:/Users/josha/.claude/skills/codex-build/SKILL.md:49)).
+3. **The provenance state machine is still a requirement, not a specification.** No state table is supplied, `approved-final-plan-only` has disappeared, and there is no defined state for a valid `APPROVED` from permanently non-qualifying `openai-compatible`; moreover, “every other state requires confirmation” would weaken the existing rule that malformed provenance blocks ([codex-build/SKILL.md:49](/<skills-dir>/codex-build/SKILL.md:49)).
 
    Fix: Enumerate every state and transition, including plan-only and non-qualifying approvals, and preserve malformed or contradictory provenance as a hard block.
 
-4. **The `plan-hash.sh` change is not implementable as specified.** The plan does not define its new arguments, output, exit codes, YAML parsing method, or exact consistency algorithm for finding the qualifying approving round; overloading a canonical byte-hash helper with provenance interpretation also conflates two responsibilities ([PLAN-roster.md:71](/C:/Users/josha/.claude/skills/PLAN-roster.md:71)).
+4. **The `plan-hash.sh` change is not implementable as specified.** The plan does not define its new arguments, output, exit codes, YAML parsing method, or exact consistency algorithm for finding the qualifying approving round; overloading a canonical byte-hash helper with provenance interpretation also conflates two responsibilities ([PLAN-roster.md:71](/<skills-dir>/PLAN-roster.md:71)).
 
    Fix: Keep `plan-hash.sh` responsible for canonical hashing and add a specified `validate-provenance.sh` with deterministic states, exit codes, robust front-matter parsing, and exhaustive matrix tests.
 
-5. **The capability claim contradicts required runner behavior.** It permits writes only to `PLAN_FILE` and `LOG_FILE` and says no network or other filesystem action, but the runner must perform the API request, read endpoint configuration, create a plan snapshot, and write a unique attempt capture for the validator ([PLAN-roster.md:40](/C:/Users/josha/.claude/skills/PLAN-roster.md:40), [PLAN-roster.md:102](/C:/Users/josha/.claude/skills/PLAN-roster.md:102)).
+5. **The capability claim contradicts required runner behavior.** It permits writes only to `PLAN_FILE` and `LOG_FILE` and says no network or other filesystem action, but the runner must perform the API request, read endpoint configuration, create a plan snapshot, and write a unique attempt capture for the validator ([PLAN-roster.md:40](/<skills-dir>/PLAN-roster.md:40), [PLAN-roster.md:102](/<skills-dir>/PLAN-roster.md:102)).
 
    Fix: Define separate transport and response-processing phases, listing the exact network, read, and fixed capture writes permitted in each.
 
@@ -293,7 +293,7 @@ Material issues remain:
 
    Fix: Specify a mutation table applied only to disposable copies of production source, with expected failing assertions per mutation, and classify Claude’s restriction as a separately tested skill policy rather than a runner guarantee.
 
-7. **Consent is not bound to routing policy.** The profile stores consent for origin plus model, while routing policy is separate; changing the underlying provider route can alter the actual recipient without necessarily requiring fresh consent ([PLAN-roster.md:53](/C:/Users/josha/.claude/skills/PLAN-roster.md:53)).
+7. **Consent is not bound to routing policy.** The profile stores consent for origin plus model, while routing policy is separate; changing the underlying provider route can alter the actual recipient without necessarily requiring fresh consent ([PLAN-roster.md:53](/<skills-dir>/PLAN-roster.md:53)).
 
    Fix: Bind consent to the complete egress identity, including canonical origin, model, routing policy, and named downstream provider where applicable.
 
@@ -354,7 +354,7 @@ security-critical ones. Two findings were regressions I introduced in the round-
 
 The plan is much stronger, and the `grill-with-docs-codex` exclusion, permanently non-qualifying generic endpoints, and per-skill matrix are conceptually coherent. It is not yet sound enough to implement because several normative tables still have reachable ambiguities.
 
-1. **Profile selection remains underspecified.** The exact TOML schema contains no `selection` field, although effective precedence reads the profile’s stated selection at [PLAN-roster.md:84](/C:/Users/josha/.claude/skills/PLAN-roster.md:84). It also does not define whether `reviewer=` names a row or profile, or how multiple profiles for one adapter are resolved.
+1. **Profile selection remains underspecified.** The exact TOML schema contains no `selection` field, although effective precedence reads the profile’s stated selection at [PLAN-roster.md:84](/<skills-dir>/PLAN-roster.md:84). It also does not define whether `reviewer=` names a row or profile, or how multiple profiles for one adapter are resolved.
 
    Fix: Add `selection` to the schema, define exact `reviewer=<profile-id>` syntax, declare each builtin row’s selection value, and fail on ambiguous auto-eligible profiles.
 
@@ -362,7 +362,7 @@ The plan is much stronger, and the `grill-with-docs-codex` exclusion, permanentl
 
    Fix: Use a real URL parser, reject userinfo/query/fragment and unexpected ports, disable proxies for loopback, resolve once and connect to the validated numeric peer, and compare canonical scheme/host/port against immutable row policy.
 
-3. **The nine-state provenance table is not complete or disjoint.** The plan’s own reachable `in-progress` state at [PLAN-roster.md:3](/C:/Users/josha/.claude/skills/PLAN-roster.md:3) and the existing `aborted` state are absent. Multiple matching approvals can satisfy several rows simultaneously, and no precedence rule exists.
+3. **The nine-state provenance table is not complete or disjoint.** The plan’s own reachable `in-progress` state at [PLAN-roster.md:3](/<skills-dir>/PLAN-roster.md:3) and the existing `aborted` state are absent. Multiple matching approvals can satisfy several rows simultaneously, and no precedence rule exists.
 
    Fix: Add `in-progress` and `aborted`, then define an ordered decision table that produces exactly one state for every combination and mixed-grounding history.
 

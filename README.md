@@ -11,10 +11,10 @@ approval is cryptographically bound to the exact plan text that was approved.
 
 | Skill | Use it when |
 |---|---|
-| `grill-me-codex` | You have an idea. Claude interviews you until intent is locked, *then* a second model attacks the plan. |
-| `grill-with-docs-codex` | Same, in a project with a `CONTEXT.md` and ADRs — the plan gets challenged against your existing domain model. |
-| `codex-review` | You already have a plan and only want the cross-model stress test. |
-| `codex-build` | The plan is approved; hand implementation to Codex and have Claude verify the diff. |
+| `grill-me-review` | You have an idea. Claude interviews you until intent is locked, *then* a second model attacks the plan. |
+| `grill-with-docs-review` | Same, in a project with a `CONTEXT.md` and ADRs — the plan gets challenged against your existing domain model. |
+| `plan-review` | You already have a plan and only want the cross-model stress test. |
+| `plan-build` | The plan is approved; hand implementation to Codex and have Claude verify the diff. |
 
 Act 1 of the grill skills is adapted from [Matt Pocock's `grill-me`](https://github.com/mattpocock/skills)
 under MIT — see `THIRD-PARTY-NOTICES.md`. The adversarial review loop, the adapter table and the
@@ -66,12 +66,12 @@ Edit* — which still includes Bash, and `echo x > file` writes perfectly well. 
 
 ```bash
 git clone <this repo> && cd plan-hardening
-cp -r grill-me-codex grill-with-docs-codex codex-review codex-build ~/.claude/skills/
+cp -r grill-me-review grill-with-docs-review plan-review plan-build ~/.claude/skills/
 cp REVIEWERS.md ~/.claude/skills/
 cp -r scripts ~/.claude/skills/
 ```
 
-Then invoke with `/grill-me-codex`, `/codex-review`, and so on.
+Then invoke with `/grill-me-review`, `/plan-review`, and so on.
 
 For plan-only reviewers, copy `reviewer-endpoints.example.toml` to
 `~/.claude/skills/reviewer-endpoints.toml` and fill it in. It stores the **name** of an environment
@@ -105,6 +105,18 @@ nothing.
 - Everything here is Windows/Git Bash and Linux tested; macOS is unexercised.
 - This sends your plan, and for repo reviewers your code, to whichever vendor you enable. The skills
   ask for consent once per provider and bind it to the exact origin and model.
+
+## A note on the docs/ folder
+
+`docs/` carries the actual plan and the full review argument that produced this system — 42 findings
+across five rounds, including the ones where the reviewer was wrong and I said so. It ships as
+evidence that the method works rather than as decoration.
+
+Those documents use the family's **former** names (`grill-me-codex`, `codex-review`, `codex-build`).
+That is deliberate. The plan is bound to a sha256 of its own body, and the rename happened *after* it
+was approved — editing the text to look tidy would flip its own provenance to `approved-stale`, which
+is precisely the failure this project exists to catch. Rewriting approved history to make a README
+prettier would be the wrong lesson to ship.
 
 ## License
 

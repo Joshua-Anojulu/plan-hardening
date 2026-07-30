@@ -1,7 +1,7 @@
 # REVIEWERS.md — adversarial reviewer adapter table
 
-Canonical source. `scripts/sync-reviewers.sh` copies this file into `codex-review/`,
-`grill-me-codex/`, `grill-with-docs-codex/` and `codex-build/`. Edit it **here**, never in a copy.
+Canonical source. `scripts/sync-reviewers.sh` copies this file into `plan-review/`,
+`grill-me-review/`, `grill-with-docs-review/` and `plan-build/`. Edit it **here**, never in a copy.
 
 ## Resolution rule (read this before anything else)
 

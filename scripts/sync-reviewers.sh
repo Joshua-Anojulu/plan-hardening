@@ -17,7 +17,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CANONICAL="$ROOT/REVIEWERS.md"
-SKILLS=(codex-review grill-me-codex grill-with-docs-codex codex-build)
+SKILLS=(plan-review grill-me-review grill-with-docs-review plan-build)
 # The bundle. Adding a helper here is what makes it resolvable inside every installed skill.
 HELPERS=(plan-hash.sh parse-verdict.sh validate-attempt.sh validate-attempt-plainapi.sh
          validate-provenance.sh plain-api-runner.sh)
