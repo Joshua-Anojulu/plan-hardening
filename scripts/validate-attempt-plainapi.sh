@@ -58,5 +58,20 @@ if [ -z "$REQUEST_ID" ]; then
   echo "not-a-round: request-meta.json has no request_id" >&2; exit 3
 fi
 
+# A verdict with no review attached is not a round. Observed 2026-07-29: a local model, told to
+# stop immediately after the verdict line, returned EXACTLY "VERDICT: APPROVED" — 17 bytes, zero
+# findings — and every existing check passed it. "Non-empty" is not the same as "reviewed", and a
+# bare rubber stamp is worse than no reviewer because it manufactures provenance out of nothing.
+MIN_SUBSTANCE="${MIN_SUBSTANCE:-200}"
+# `|| true` is load-bearing: in the exact case this check exists to catch — a file containing
+# nothing BUT the verdict line — grep -v matches nothing and exits 1, which under `set -e`
+# killed the script before it could report why. Rejected silently with the wrong code.
+SUBSTANCE="$( { grep -viE '^[[:space:]]*VERDICT:[[:space:]]*(APPROVED|REVISE)[[:space:]]*$'                   "$CAPTURE" || true; } | tr -d '[:space:]' | wc -c )"
+if [ "$SUBSTANCE" -lt "$MIN_SUBSTANCE" ]; then
+  echo "not-a-round: verdict present but only $SUBSTANCE chars of review (min $MIN_SUBSTANCE)" >&2
+  echo "  a bare verdict is a rubber stamp, not a review — the reviewer produced no findings." >&2
+  exit 3
+fi
+
 # Delegate the verdict rule to its single definition.
 bash "$HERE/parse-verdict.sh" "$CAPTURE"

@@ -50,9 +50,9 @@ weaker critiques, and they cannot catch "this contradicts the code."
 |---|---|---|
 | `codex` | repo | verified — the default |
 | `gemini` | repo | verified **only with `--admin-policy`**; exploitable without it |
-| `openai-compatible` | plan-only | verified; DeepSeek, Groq, Together, vLLM, LM Studio, … |
-| `ollama` | plan-only | unverified — runner passes, mapping never hit a live endpoint |
-| `openrouter` | plan-only | unverified — same |
+| `openai-compatible` | plan-only | verified; DeepSeek, Groq, Together, vLLM, LM Studio, … — never licenses a cross-model claim |
+| `openrouter` | plan-only | verified; ~14 free models, one 550B with a 1M context |
+| `ollama` | plan-only | unverified — local, free, private; transport proven, but no 8B model tested could both critique *and* emit the verdict token |
 | `claude-degraded` | repo | disabled — unsound as specified (see below) |
 
 Unverified and disabled rows are never auto-selected, and the loop stops rather than silently
@@ -84,7 +84,7 @@ an API key, depending on which adapters you enable.
 ## Tests
 
 ```bash
-scripts/test-matrix.sh            # 52 mechanical tests, no API calls, no quota
+scripts/test-matrix.sh            # 55 mechanical tests, no API calls, no quota
 scripts/sync-reviewers.sh --check # every installed skill carries an identical bundle
 scripts/acceptance-readonly.sh <adapter>   # sandbox proof for a repo reviewer
 scripts/acceptance-plainapi.sh             # mutation proof for the plan-only runner

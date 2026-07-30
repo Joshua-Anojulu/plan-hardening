@@ -81,7 +81,16 @@ assert_verdict "missing capture file -> protocol" 3 "" "$TMP/does-not-exist.txt"
 echo
 echo "── Attempt validation (invariant 1) ─────────────────────────────"
 
-mk_attempt() { mkdir -p "$TMP/$1"; printf 'Findings.\n\nVERDICT: REVISE\n' > "$TMP/$1/verdict.txt"; }
+# The fixture must look like a REAL review: the substance guard rejects a bare verdict, and a
+# nine-character stub is exactly the rubber stamp that guard exists to catch.
+mk_attempt() {
+  mkdir -p "$TMP/$1"
+  { printf 'Finding 1: the retry path can double-send under a 429 because the runner reissues\n'
+    printf 'the request before incrementing the attempt counter. Fix: increment before dispatch.\n'
+    printf 'Finding 2: the capture directory is reused between attempts, so a stale verdict from\n'
+    printf 'an earlier run is indistinguishable from success. Fix: mktemp -d per attempt.\n'
+    printf '\nVERDICT: REVISE\n'; } > "$TMP/$1/verdict.txt"
+}
 
 assert_attempt() {
   local name="$1" want_exit="$2"; shift 2
@@ -211,6 +220,45 @@ else bad "negative: invalid grounding is rejected" "validator accepted grounding
 printf '```yaml\nid: y\ntrust: builtin\ngrounding: plan-only\nselection: auto\nprobe: p\nverified_versions: v\nround1: r\nsubsequent: refeed\ncapture: c\nreadonly: r\nsession: s\nerrors: e\nstatus: UNVERIFIED\n```\n' > "$TMP/bad3.md"
 if [ -n "$(validate_table "$TMP/bad3.md")" ]; then ok "negative: plan-only claiming auto is rejected"
 else bad "negative: plan-only claiming auto is rejected" "auto-selection would be granted"; fi
+
+echo
+echo "── Rubber-stamp guard (invariant 1: substance) ──────────────────"
+
+mkdir -p "$TMP/rs"
+printf '{
+ "fingerprint": "aaaaaaaaaaaaaaaa",
+ "request_id": "bbbbbbbbbbbb"
+}
+' > "$TMP/rs/request-meta.json"
+
+# A bare verdict passes "non-empty" and the token rule, yet contains no review at all.
+printf 'VERDICT: APPROVED
+' > "$TMP/rs/verdict.txt"
+out="$(bash "$HERE/validate-attempt-plainapi.sh" "$TMP/rs" 0 aaaaaaaaaaaaaaaa 2>&1)"; rc=$?
+if [ "$rc" -eq 3 ]; then ok "bare verdict rejected as not-a-round"
+else bad "bare verdict rejected as not-a-round" "exit $rc, wanted 3 ($out)"; fi
+
+# The same guard must not eat a genuine short-but-real review.
+{ printf 'Finding: the retry path can double-send under a 429, because the runner reissues the
+'
+  printf 'request before checking the attempt counter. Fix: increment before dispatch, not after.
+'
+  printf 'Second: the capture directory is reused across attempts, so a stale verdict reads as
+'
+  printf 'success. Fix: mktemp -d per attempt.
+
+VERDICT: REVISE
+'; } > "$TMP/rs/verdict.txt"
+out="$(bash "$HERE/validate-attempt-plainapi.sh" "$TMP/rs" 0 aaaaaaaaaaaaaaaa 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "REVISE" ]; then ok "substantive review still accepted"
+else bad "substantive review still accepted" "exit $rc out '$out'"; fi
+
+# Same guard on the session-based validator.
+printf 'VERDICT: APPROVED
+' > "$TMP/rs/verdict.txt"
+out="$(bash "$HERE/validate-attempt.sh" "$TMP/rs" 0 sess-1 sess-1 2>&1)"; rc=$?
+if [ "$rc" -eq 3 ]; then ok "bare verdict rejected by the session validator too"
+else bad "bare verdict rejected by the session validator too" "exit $rc, wanted 3 ($out)"; fi
 
 echo
 echo "── Provenance state machine (validate-provenance.sh) ────────────"

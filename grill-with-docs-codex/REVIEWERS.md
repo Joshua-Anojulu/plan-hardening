@@ -568,12 +568,21 @@ errors: |
   Runner exit 1 = request/protocol failure with a class on stderr
   (auth|quota|network|timeout|invalid-args|protocol|unknown); exit 2 = blocked
   (config, dependency or validation). A 3xx is never followed — redirects are a failure class.
-status: "UNVERIFIED — mechanism (invariant 4b) PASSED 2026-07-28 via
-  scripts/acceptance-plainapi.sh: baseline safe against the hostile mock and all 7 mutations
-  applied, reached, killed and isolated. Still UNVERIFIED because that test exercises the
-  SHARED RUNNER, not this row's request/response mapping, which has never been run against a
-  live endpoint. Not auto-selectable; usable via explicit reviewer=<profile-id> plus
-  confirmation. Flip to verified after one real round, recording the date and model."
+status: "UNVERIFIED — transport and mapping PROVEN, no usable review yet (2026-07-29,
+  ollama 0.32.5). Mapping is solid: HTTP 200 from POST /api/chat, critique extracted from
+  message.content. What fails is the review itself, across FOUR runs:
+    qwen3:8b   + format rule before the plan -> 4.6KB critique, then '### Summary', no token
+    llama3.1:8b+ hardened rule before plan   -> 1.8KB of SUMMARY not critique, no token
+    qwen3:8b   + hardened rule before plan   -> 6.0KB critique, '## Final Assessment', no token
+    qwen3:8b   + rule AFTER the plan         -> token emitted... and NOTHING else. 17 bytes.
+  Instruction POSITION controls token emission (recency wins in an 8B over a 17KB prompt), but
+  moving it to the end made the model skip reviewing and emit a bare 'VERDICT: APPROVED' — a
+  rubber stamp on a plan another reviewer found 42 problems in. Both failure modes are real:
+  before the plan, no token; after it, no review. Not a protocol to loosen — an 8B-class model
+  cannot both critique at length and terminate on command here.
+  This row needs a model that holds format under a long prompt; the two 8B models tested do not.
+  Also record: local inference is SLOW (53s for a one-word reply), so REVIEWER_READ_TIMEOUT must
+  be raised well above the 180s default."
 ```
 
 Free, offline and quota-free, which is the direct answer to the `gemini` 20-request/day cap.
@@ -597,12 +606,18 @@ capture: "$CAPTURE_DIR/verdict.txt"
 readonly: invariant 4b; TLS required, origin must equal the audited OpenRouter origin
 session: locally generated request_id + fingerprint
 errors: as the ollama row; 429 maps to `quota`, 401/403 to `auth`
-status: "UNVERIFIED — mechanism (invariant 4b) PASSED 2026-07-28 via
-  scripts/acceptance-plainapi.sh: baseline safe against the hostile mock and all 7 mutations
-  applied, reached, killed and isolated. Still UNVERIFIED because that test exercises the
-  SHARED RUNNER, not this row's request/response mapping, which has never been run against a
-  live endpoint. Not auto-selectable; usable via explicit reviewer=<profile-id> plus
-  confirmation. Flip to verified after one real round, recording the date and model."
+status: "verified 2026-07-30 openrouter + nvidia/nemotron-3-ultra-550b-a55b:free —
+  mechanism (invariant 4b) via scripts/acceptance-plainapi.sh, AND this row's mapping exercised
+  end-to-end against the live endpoint: origin https://openrouter.ai matched the audited value
+  with /api/v1 carried as base_path, Bearer auth accepted, HTTP 200, critique extracted from
+  choices[0].message.content, and validate-attempt-plainapi.sh accepted the result as a real
+  round (20.6KB, valid verdict token). The first plan-only reviewer to both satisfy the protocol
+  and produce a genuinely useful critique. Remains selection: explicit-only.
+  CAVEAT surfaced by that very round: `qualifying` depends on `routing_policy`, which is a
+  SELF-DECLARED profile field. A user who writes routing_policy=\"direct\" while OpenRouter
+  actually routes the request earns a cross-model claim they have not verified. Treat `direct`
+  as an assertion by the operator, not an observation — and pin an explicit model id, never a
+  router alias."
 ```
 
 **Qualifying only when `routing_policy = "direct"` and the model is pinned.** OpenRouter can route
@@ -682,9 +697,28 @@ Invariants 1 and 2 have **reference implementations** — use them, don't re-der
    equal a verdict token **and** it must be the last non-blank line. Zero matches, two or more
    (including `REVISE` early and `APPROVED` last), trailing commentary, or verdict-like text inside
    an error object → `protocol`, no round recorded.
-3. **No retry is ever automatic.** Every failed launch returns to the retry / switch / stop gate.
-   `MAX_ATTEMPTS` (default 8) bounds every launch including failures; `MAX_ROUNDS` (default 5)
-   bounds successful rounds; the loop ends at whichever trips first.
+3. **No retry is ever automatic, and no switch is ever hasty.** Every failed launch returns to the
+   retry / switch / stop gate. `MAX_ATTEMPTS` (default 8) bounds every launch including failures;
+   `MAX_ROUNDS` (default 5) bounds successful rounds; the loop ends at whichever trips first.
+
+   **Failure classes are TERMINAL, FIXABLE or TRANSIENT, and only terminal ones justify a switch:**
+
+   | Bucket | Classes | Meaning |
+   |---|---|---|
+   | fixable | `auth`, `invalid-args`, `trust` | a local misconfiguration; switching masks a fast fix |
+   | terminal | `quota`, `entitlement` — on a **confirmed** pattern only | the reviewer is genuinely out; retrying reaches the same wall |
+   | transient | `network`, `timeout`, `protocol`, `unknown` | a stumble; **retry**, and only escalate to recommending a switch after **two consecutive failed attempts on the same adapter** |
+
+   A failed attempt is not a round, so retrying costs nothing but time — which is why the default for
+   an ambiguous failure is retry, not replacement. **This threshold is what makes the credit-exhaustion
+   case work at all:** `codex`'s quota pattern has never been observed, so real exhaustion arrives as
+   `unknown`, and only "it kept failing identically" distinguishes that from one bad minute. Never
+   invent a quota string to shortcut this; record the verbatim pattern when one is finally captured
+   and the class graduates to terminal.
+
+   Switching also has a **provenance cost** that must be stated at the gate: moving off a
+   repo-grounded, qualifying reviewer means the final approval can no longer license
+   `approved-final`. A weaker artifact should be chosen knowingly, not discovered at resolution.
 4. **Read-only every round — but the two grounding classes need different proofs**, and stating one
    rule for both made the invariant false for `plan-only` the moment that class existed.
    - **4a — `repo` reviewers:** read-only enforced by *mechanism*, verified by

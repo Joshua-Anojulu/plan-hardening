@@ -97,7 +97,10 @@ ADAPTERS = {
 }
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 CONNECT_TIMEOUT = 15
-READ_TIMEOUT = 180
+# Overridable because local inference is an order of magnitude slower than a hosted endpoint:
+# an 8B reasoning model took 53s to answer with a single word, so a full plan review needs far
+# more headroom than a cloud round. Still a hard ceiling — never unbounded.
+READ_TIMEOUT = int(os.environ.get("REVIEWER_READ_TIMEOUT", "180"))
 
 # ── §3 Origin validation: structural, never textual ─────────────────────────────
 def validate_origin(base_url, adapter):

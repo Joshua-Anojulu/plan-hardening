@@ -120,7 +120,31 @@ Otherwise it is **not a round**, does not consume `MAX_ROUNDS`, and goes to Step
 
 Classify from the adapter's `errors` map, preferring structured exit codes over stderr strings. Classes: `quota`, `auth`, `network`, `timeout`, `trust`, `invalid-args`, `protocol`, `unknown`. **Preserve stderr — never discard it.** Unrecognised = `unknown`, never assumed `quota`.
 
-**Stop and ask**, offering **retry / switch reviewer / stop and sign off on completed rounds**. Classification sets only the recommendation: `auth` → fix (`codex login`); `invalid-args` → fix (e.g. unpin a `-codex` variant that 400s on ChatGPT auth); `trust` → fix (e.g. `--skip-git-repo-check`); `quota` → switch; `network`/`timeout` → retry; `protocol`/`unknown` → present all three.
+**Switching reviewers is reserved for a reviewer that is genuinely FINISHED, not one that stumbled.**
+Sort every failure into one of three buckets first:
+
+| Bucket | Classes | Gate recommends |
+|---|---|---|
+| **Fixable** | `auth`, `invalid-args`, `trust` | Fix it in place — `codex login`, unpin a `-codex` variant that 400s on ChatGPT auth, add `--skip-git-repo-check`. A switch would mask a 30-second fix. |
+| **Terminal** | `quota`, `entitlement` — only on a **confirmed** pattern for that adapter | **Switch.** The reviewer is out; retrying burns the attempt budget to reach the same wall. |
+| **Transient** | `network`, `timeout`, `protocol`, `unknown` | **Retry.** Say plainly that switching is premature. |
+
+**A transient failure must repeat before a switch is recommended.** One mid-round stumble is not an
+outage: a failed attempt is *not a round* (invariant 1), so nothing is lost by retrying. Only after
+**two consecutive failed attempts on the same adapter** does the gate escalate a transient class to
+recommending a switch. Switching stays *available* the whole time — it is the user's call — but it is
+explicitly marked not-recommended until the threshold trips.
+
+**This threshold is load-bearing for exactly the credit-exhaustion case.** Codex's `quota` pattern has
+never been observed (see the `codex` row), so genuine exhaustion arrives as `unknown` — a transient
+class. The consecutive-failure rule is what converts "kept failing the same way" into "genuinely
+broken" without a single blip triggering a reviewer change. If a real Codex quota error is ever
+captured, record the verbatim pattern in `REVIEWERS.md` and it graduates to `terminal`.
+
+**State the provenance cost before switching, every time.** A switch is not free: leaving a
+repo-grounded, qualifying reviewer for a plan-only or non-qualifying one means the final approval can
+no longer license `approved-final`, so `codex-build` will require confirmation. The user should be
+choosing a weaker artifact knowingly, not discovering it at resolution.
 
 **No retry is automatic.** One *user-authorised* retry per adapter per round, then switch or stop only. `MAX_ATTEMPTS` bounds a user who keeps choosing retry.
 
