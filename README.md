@@ -11,10 +11,10 @@ approval is cryptographically bound to the exact plan text that was approved.
 
 | Skill | Use it when |
 |---|---|
-| `grill-me-review` | You have an idea. Claude interviews you until intent is locked, *then* a second model attacks the plan. |
-| `grill-with-docs-review` | Same, in a project with a `CONTEXT.md` and ADRs — the plan gets challenged against your existing domain model. |
-| `plan-review` | You already have a plan and only want the cross-model stress test. |
-| `plan-build` | The plan is approved; hand implementation to Codex and have Claude verify the diff. |
+| `grill-me-codex` | You have an idea. Claude interviews you until intent is locked, *then* a second model attacks the plan. |
+| `grill-with-docs-codex` | Same, in a project with a `CONTEXT.md` and ADRs — the plan gets challenged against your existing domain model. |
+| `codex-review` | You already have a plan and only want the cross-model stress test. |
+| `codex-build` | The plan is approved; hand implementation to Codex and have Claude verify the diff. |
 
 **This is a fork of [`chaseai-yt/grill-me-codex`](https://github.com/chaseai-yt/grill-me-codex)**
 (MIT), which is where the three-act workflow and the adversarial review loop come from. That project
@@ -73,12 +73,12 @@ Edit* — which still includes Bash, and `echo x > file` writes perfectly well. 
 
 ```bash
 git clone <this repo> && cd plan-hardening
-cp -r grill-me-review grill-with-docs-review plan-review plan-build ~/.claude/skills/
+cp -r grill-me-codex grill-with-docs-codex codex-review codex-build ~/.claude/skills/
 cp REVIEWERS.md ~/.claude/skills/
 cp -r scripts ~/.claude/skills/
 ```
 
-Then invoke with `/grill-me-review`, `/plan-review`, and so on.
+Then invoke with `/grill-me-codex`, `/codex-review`, and so on.
 
 For plan-only reviewers, copy `reviewer-endpoints.example.toml` to
 `~/.claude/skills/reviewer-endpoints.toml` and fill it in. It stores the **name** of an environment

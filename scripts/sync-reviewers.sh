@@ -17,7 +17,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CANONICAL="$ROOT/REVIEWERS.md"
-SKILLS=(plan-review grill-me-review grill-with-docs-review plan-build)
+SKILLS=(codex-review grill-me-codex grill-with-docs-codex codex-build)
 # The bundle. Adding a helper here is what makes it resolvable inside every installed skill.
 HELPERS=(plan-hash.sh parse-verdict.sh validate-attempt.sh validate-attempt-plainapi.sh
          validate-provenance.sh plain-api-runner.sh)
@@ -47,8 +47,15 @@ write_manifest() { # $1 = directory holding the staged bundle
 drift=0
 missing=0
 
+# Skills live FLAT in a Claude Code install (~/.claude/skills/<name>/) but NESTED in the
+# published repo (skills/<name>/), which mirrors upstream so a PR reads as additive. Resolve
+# either shape rather than assuming one — the same script has to run in both places, and in CI.
+skill_dir() {
+  if [ -d "$ROOT/skills/$1" ]; then echo "$ROOT/skills/$1"; else echo "$ROOT/$1"; fi
+}
+
 for s in "${SKILLS[@]}"; do
-  dir="$ROOT/$s"
+  dir="$(skill_dir "$s")"
   if [ ! -d "$dir" ]; then
     echo "MISSING DIR   $s" >&2; missing=$((missing + 1)); continue
   fi

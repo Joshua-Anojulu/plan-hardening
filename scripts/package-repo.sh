@@ -22,7 +22,7 @@ TARGET="${1:-$HOME/OneDrive/Documents/plan-hardening}"
 MODE="${2:-package}"
 [ "$TARGET" = "--check" ] && { TARGET="$HOME/OneDrive/Documents/plan-hardening"; MODE="--check"; }
 
-SKILLS=(plan-review grill-me-review grill-with-docs-review plan-build)
+SKILLS=(codex-review grill-me-codex grill-with-docs-codex codex-build)
 SCRIPTS=(plan-hash.sh parse-verdict.sh validate-attempt.sh validate-attempt-plainapi.sh
          validate-provenance.sh plain-api-runner.sh sync-reviewers.sh test-matrix.sh
          acceptance-readonly.sh acceptance-plainapi.sh package-repo.sh)
@@ -55,14 +55,19 @@ copy "$ROOT/packaging/workflows/drift-check.yml"      "$TARGET/.github/workflows
 copy "$ROOT/REVIEWERS.md" "$TARGET/REVIEWERS.md"
 for s in "${SCRIPTS[@]}"; do copy "$ROOT/scripts/$s" "$TARGET/scripts/$s"; done
 
-# The four skills, each with its synced bundle
+# The four skills, each with its synced bundle. Published under skills/<name>/ to MIRROR
+# upstream chaseai-yt/grill-me-codex, so a PR against it reads as additive rather than as a
+# reorganisation. The live install stays flat because Claude Code loads <skills>/<name>/SKILL.md.
 for sk in "${SKILLS[@]}"; do
-  copy "$ROOT/$sk/SKILL.md"     "$TARGET/$sk/SKILL.md"
-  copy "$ROOT/$sk/REVIEWERS.md" "$TARGET/$sk/REVIEWERS.md"
-  [ -f "$ROOT/$sk/THIRD-PARTY-NOTICES.md" ] && \
-    copy "$ROOT/$sk/THIRD-PARTY-NOTICES.md" "$TARGET/$sk/THIRD-PARTY-NOTICES.md"
+  # Copy EVERY top-level file in the skill dir, not a hand-maintained list. The fixed list
+  # silently dropped grill-with-docs' ADR-FORMAT.md and CONTEXT-FORMAT.md — files its own
+  # SKILL.md links to — so the published skill shipped with broken references while the local
+  # install was fine. A whitelist that must be remembered is a whitelist that will be forgotten.
+  for f in "$ROOT/$sk"/*; do
+    [ -f "$f" ] && copy "$f" "$TARGET/skills/$sk/$(basename "$f")"
+  done
   for f in "$ROOT/$sk/scripts/"*; do
-    [ -f "$f" ] && copy "$f" "$TARGET/$sk/scripts/$(basename "$f")"
+    [ -f "$f" ] && copy "$f" "$TARGET/skills/$sk/scripts/$(basename "$f")"
   done
 done
 
@@ -95,7 +100,7 @@ if [ "$MODE" = "--check" ]; then
 fi
 
 chmod +x "$TARGET/scripts/"*.sh 2>/dev/null
-for sk in "${SKILLS[@]}"; do chmod +x "$TARGET/$sk/scripts/"*.sh 2>/dev/null; done
+for sk in "${SKILLS[@]}"; do chmod +x "$TARGET/skills/$sk/scripts/"*.sh 2>/dev/null; done
 
 # Fail loudly rather than shipping a secret-bearing file by accident.
 if [ -e "$TARGET/reviewer-endpoints.toml" ]; then
