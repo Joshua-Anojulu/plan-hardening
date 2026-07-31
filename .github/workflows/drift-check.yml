@@ -9,7 +9,20 @@ on:
 
 jobs:
   mechanical:
-    runs-on: ubuntu-latest
+    # Both platforms on purpose. The scripts are bash, so Linux is their native habitat and the
+    # cheap runner — but this was developed entirely on Windows/Git Bash, which has already
+    # produced three platform-specific traps (cygwin fork failures when Python spawns bash, a
+    # heredoc-in-a-function failure, and core.filemode silently dropping exec bits). Testing only
+    # Linux would leave the author's own environment unguarded; testing only Windows would ship a
+    # repo broken for everyone else.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash   # Git Bash on the Windows runner
     steps:
       - uses: actions/checkout@v4
 

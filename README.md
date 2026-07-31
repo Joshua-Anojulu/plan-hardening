@@ -16,9 +16,16 @@ approval is cryptographically bound to the exact plan text that was approved.
 | `plan-review` | You already have a plan and only want the cross-model stress test. |
 | `plan-build` | The plan is approved; hand implementation to Codex and have Claude verify the diff. |
 
-Act 1 of the grill skills is adapted from [Matt Pocock's `grill-me`](https://github.com/mattpocock/skills)
-under MIT — see `THIRD-PARTY-NOTICES.md`. The adversarial review loop, the adapter table and the
-provenance machinery are original.
+**This is a fork of [`chaseai-yt/grill-me-codex`](https://github.com/chaseai-yt/grill-me-codex)**
+(MIT), which is where the three-act workflow and the adversarial review loop come from. That project
+in turn builds on [Matt Pocock's `grill-me`](https://github.com/mattpocock/skills) for Act 1 and
+Peter Steinberger's `codex-first` for the builder pattern. Full chain in `THIRD-PARTY-NOTICES.md`.
+
+**What this fork adds is the verification layer.** Upstream establishes *that* a second model should
+argue with your plan. This fork is about proving the argument actually happened, and letting you
+choose who has it: a reviewer adapter table, support for Gemini/OpenRouter/Ollama/any
+OpenAI-compatible endpoint alongside Codex, provenance bound to a hash of the plan body, and
+acceptance tests that can actually fail.
 
 ## The three rules that make it worth having
 
@@ -120,4 +127,5 @@ prettier would be the wrong lesson to ship.
 
 ## License
 
-MIT — see `LICENSE`. Third-party attribution in `THIRD-PARTY-NOTICES.md`.
+MIT, as is upstream — see `LICENSE`. Full attribution chain in `THIRD-PARTY-NOTICES.md`:
+Chase AI (Acts 2–3 and packaging), Matt Pocock (Act 1), Peter Steinberger (builder pattern).
