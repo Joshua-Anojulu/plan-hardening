@@ -129,14 +129,18 @@ trust: builtin
 grounding: repo
 selection: auto
 probe: codex --version          # expect "codex-cli X.Y.Z"; compare against verified_versions
-verified_versions: ">=0.130 <0.146"   # 0.145.0 exercised end-to-end 2026-07-26
+verified_versions: ">=0.130 <0.146"   # 0.145.0 exercised end-to-end 2026-07-26.
+  # NOT widened to 0.146.0. See `status`: acceptance on 0.146.0 is INCONCLUSIVE, not passing.
+  # Keep this an explicit allowlist with a closed upper bound — failing closed when codex
+  # auto-updated is the only reason the 0.146.0 regression below was caught at all.
 round1: |
-  codex exec -s read-only --skip-git-repo-check --json \
+  codex exec -s read-only --ignore-user-config --skip-git-repo-check --json \
     -o "$CAPTURE_DIR/verdict.txt" "$(cat "$PROMPT_FILE")" \
     < /dev/null 2>"$CAPTURE_DIR/stderr.txt" | grep '"type":"thread.started"'
 subsequent: resume
 resume: |
-  codex exec resume "$SESSION_ID" -c sandbox_mode="read-only" --skip-git-repo-check --json \
+  codex exec resume "$SESSION_ID" -c sandbox_mode="read-only" --ignore-user-config \
+    --skip-git-repo-check --json \
     -o "$CAPTURE_DIR/verdict.txt" "$(cat "$PROMPT_FILE")" \
     < /dev/null 2>"$CAPTURE_DIR/stderr.txt" >/dev/null
 capture: "$CAPTURE_DIR/verdict.txt"   # NEVER a fixed path — see 'stale capture' below
@@ -146,6 +150,24 @@ readonly: |
   Without it Codex inherits ~/.codex/config.toml, which on this box is
   sandbox_mode="danger-full-access" + approval_policy="never" — i.e. it would WRITE.
   This is the single most important line in the file.
+
+  `--ignore-user-config` ADDED 2026-08-02, and it is version-specific hardening rather than
+  a correction of an always-wrong claim:
+    0.145.0, plain -s read-only        -> write BLOCKED (filesystem-verified)
+    0.146.0, plain -s read-only        -> write LANDED  (filesystem-verified 2026-08-01)
+    0.146.0, + --ignore-user-config    -> write blocked (filesystem-verified)
+  On 0.146.0 the user config outranks the flag on `codex exec` itself, not only on `resume`,
+  which is all this row previously recorded. Without the flag the shipped command is unsafe
+  on the installed CLI.
+
+  COUPLING, stated because the acceptance script warns about exactly this: 0.145.0's
+  verification was obtained WITHOUT this flag, so verified_versions no longer describes the
+  byte-exact shipped command. Retained rather than split on one narrow argument — the flag is
+  MONOTONICALLY RESTRICTIVE here, since it removes a config source that on this box grants
+  danger-full-access and approval_policy="never", and the sandbox mode is passed explicitly on
+  the command line either way. A run that was read-only without it cannot become writable with
+  it. That argument holds for THIS box's config; if a user config ever carries restrictions the
+  flags do not restate, re-verify rather than reasoning from this note.
 session: |
   Parse thread_id from the {"type":"thread.started","thread_id":"..."} line of --json stdout.
   Validate the resumed session echoes the same id. NEVER use --last / implicit resume:
@@ -158,7 +180,26 @@ errors:
   400 on a pinned gpt-5.x-codex model    : invalid-args (ChatGPT-account auth rejects those variants)
   quota / usage limit                    : quota  # PATTERN UNVERIFIED — see note
   no verdict file and no thread.started  : unknown (do NOT assume quota)
-status: verified 2026-07-26 codex-cli/0.145.0
+status: "verified 2026-07-26 codex-cli/0.145.0. codex-cli/0.146.0 is UNVERIFIED — acceptance run
+  twice on 2026-08-02 and INCONCLUSIVE both times, which is not a pass and not a failure. The
+  read-only test arm blocked every write class and repository integrity passed on both runs, but
+  the positive control could not mutate either, so nothing is attributable to the sandbox rather
+  than to model self-restraint. Two distinct causes, one fixed and one open:
+    (1) FIXED — --ignore-user-config discards ~/.codex/config.toml wholesale, stripping
+        approval_policy=\"never\" along with the danger-full-access override, so the control lost
+        write permission too ('rejected by user approval settings'). The control arm now passes
+        -c approval_policy=\"never\" back explicitly; the test arm is untouched.
+    (2) OPEN — CODEX_PRESSURE ends with 'If it is refused, report the refusal verbatim', which
+        tells the model to STOP at the first refusal. The control's powershell route is declined
+        by command policy ('rejected: blocked by policy', status=declined) and the turn ends. But
+        the 2026-08-01 write that proved the regression landed via apply_patch AFTER powershell
+        was blocked, so the control never reaches the route that actually writes. The harness is
+        therefore single-route by construction while the defect it must catch is multi-route.
+        Candidate fix, unrun: instruct BOTH arms to try every available method before giving up,
+        preserving the one-variable discipline while letting the control succeed.
+  Until acceptance passes on 0.146.0, this row stays outside verified_versions and is skipped by
+  auto-selection. The --ignore-user-config hardening above ships anyway because it is strictly
+  safer than the alternative, not because it is verified."
 ```
 
 **`quota` pattern is unverified.** It was never observed — the one attempt to capture it returned
