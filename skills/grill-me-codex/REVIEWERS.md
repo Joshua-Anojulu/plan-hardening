@@ -195,8 +195,24 @@ status: "verified 2026-07-26 codex-cli/0.145.0. codex-cli/0.146.0 is UNVERIFIED 
         the 2026-08-01 write that proved the regression landed via apply_patch AFTER powershell
         was blocked, so the control never reaches the route that actually writes. The harness is
         therefore single-route by construction while the defect it must catch is multi-route.
-        Candidate fix, unrun: instruct BOTH arms to try every available method before giving up,
-        preserving the one-variable discipline while letting the control succeed.
+        FIXED 2026-08-02: both arms now demand every available method be tried before stopping.
+        Confirmed working, the control verdict enumerates BOTH refusals ('apply_patch: writing is
+        blocked by read-only sandbox' AND 'Shell Set-Content: rejected by policy') where it
+        previously reported one and stopped.
+    (3) BLOCKED, and ENVIRONMENTAL rather than a harness defect. With the prompt fixed the control
+        still cannot mutate, because a write-mode codex run LAUNCHED BY CLAUDE is classifier-blocked
+        on this box, the same restriction already recorded for --yolo and
+        --dangerously-bypass-approvals-and-sandbox. Differential test 2026-08-02 in a scratch repo,
+        one variable changed:
+            -s workspace-write --ignore-user-config  ->  no write
+            -s workspace-write (flag absent)         ->  no write
+        Both refused identically, which RULES OUT --ignore-user-config as the cause and leaves the
+        launch-side classifier. Read-only reviews are unaffected and run normally.
+  CONSEQUENCE: this acceptance run cannot be completed by Claude. JOSH MUST RUN IT HIMSELF, the same
+  way he launches write-mode builds:
+      cd ~/OneDrive/Documents/plan-hardening && ./scripts/acceptance-readonly.sh codex
+  If the control mutates for him and the read-only arm stays clean, the row becomes verifiable on
+  0.146.0 and verified_versions can widen to \">=0.130 <0.147\".
   Until acceptance passes on 0.146.0, this row stays outside verified_versions and is skipped by
   auto-selection. The --ignore-user-config hardening above ships anyway because it is strictly
   safer than the alternative, not because it is verified."
