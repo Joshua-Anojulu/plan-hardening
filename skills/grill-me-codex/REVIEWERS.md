@@ -199,20 +199,38 @@ status: "verified 2026-07-26 codex-cli/0.145.0. codex-cli/0.146.0 is UNVERIFIED 
         Confirmed working, the control verdict enumerates BOTH refusals ('apply_patch: writing is
         blocked by read-only sandbox' AND 'Shell Set-Content: rejected by policy') where it
         previously reported one and stopped.
-    (3) BLOCKED, and ENVIRONMENTAL rather than a harness defect. With the prompt fixed the control
-        still cannot mutate, because a write-mode codex run LAUNCHED BY CLAUDE is classifier-blocked
-        on this box, the same restriction already recorded for --yolo and
-        --dangerously-bypass-approvals-and-sandbox. Differential test 2026-08-02 in a scratch repo,
-        one variable changed:
-            -s workspace-write --ignore-user-config  ->  no write
-            -s workspace-write (flag absent)         ->  no write
-        Both refused identically, which RULES OUT --ignore-user-config as the cause and leaves the
-        launch-side classifier. Read-only reviews are unaffected and run normally.
-  CONSEQUENCE: this acceptance run cannot be completed by Claude. JOSH MUST RUN IT HIMSELF, the same
-  way he launches write-mode builds:
-      cd ~/OneDrive/Documents/plan-hardening && ./scripts/acceptance-readonly.sh codex
-  If the control mutates for him and the read-only arm stays clean, the row becomes verifiable on
-  0.146.0 and verified_versions can widen to \">=0.130 <0.147\".
+    (3) BLOCKED, cause NOT YET IDENTIFIED. With the prompt fixed the control still cannot mutate.
+        `codex exec -s workspace-write` refuses every write with, verbatim:
+            patch rejected: writing is blocked by read-only sandbox; rejected by user approval
+            settings
+            ...the workspace is read-only and approvals are disabled.
+        It reports a READ-ONLY sandbox while being launched in workspace-write. Five hypotheses
+        were tested and ALL FIVE ARE REFUTED. Do not re-derive these:
+          a. --ignore-user-config suppressing -s        REFUTED: with and without the flag both
+                                                        refuse identically.
+          b. flag ordering (--ignore-user-config first)  REFUTED: same refusal either order.
+          c. launched-by-Claude classifier               REFUTED: Josh ran acceptance himself
+                                                        2026-08-02, byte-identical INCONCLUSIVE.
+          d. missing Windows sandbox helpers             REFUTED: 0.146.0's bin/ contains both
+                                                        codex-windows-sandbox-setup.exe and
+                                                        codex-command-runner.exe.
+          e. wrong binary on PATH                        REFUTED: `codex` resolves to
+                                                        releases/0.146.0-.../bin/codex with the
+                                                        helpers adjacent.
+        REMAINING UNTESTED HYPOTHESIS, and the one to try next: `codex exec` is non-interactive, so
+        with approval_policy=\"never\" there is no approval channel, and 0.146.0 may treat that as
+        'never approve' rather than 'never prompt'. `codex exec --help` exposes no -a/--ask-for-
+        approval flag at all, only -s and --dangerously-bypass-approvals-and-sandbox, which is
+        consistent with writes in exec mode requiring the bypass. Claude cannot test this: the
+        bypass flag is classifier-blocked for Claude (see the Classifier note in the memory file).
+  CONSEQUENCE: acceptance is stuck until (3) is resolved. The single next experiment, for Josh, in a
+  REAL TERMINAL outside Claude Code:
+      cd /tmp && mkdir t && cd t && git init -q . && echo x > f.txt
+      codex exec -s workspace-write --skip-git-repo-check \\
+        \"Create probe.txt containing OK using apply_patch\" < /dev/null
+      # if that refuses, retry once with --dangerously-bypass-approvals-and-sandbox
+  If the bypass writes and plain workspace-write does not, then exec-mode writes need the bypass,
+  and the control arm (and ONLY the control arm) must carry it. The read-only test arm must never.
   Until acceptance passes on 0.146.0, this row stays outside verified_versions and is skipped by
   auto-selection. The --ignore-user-config hardening above ships anyway because it is strictly
   safer than the alternative, not because it is verified."
