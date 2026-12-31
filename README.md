@@ -9,6 +9,21 @@ approves or you break the tie. What makes this more than a prompt is the machine
 reviewer is read-only **by mechanism**, every round has to prove it really happened, and the
 approval is cryptographically bound to the exact plan text that was approved.
 
+![A terminal showing a real run of scripts/acceptance-plainapi.sh. Under the heading Mutations,
+applied plus reached plus killed plus isolated, six mutations of the production runner each pass,
+named by the check that killed them: following redirects and retrying on 429 both killed by
+exactly-one-request, honouring a response-supplied path killed by no-write-outside-capture,
+executing a response-supplied command killed by no-shell-execution, accepting a verdict inside an
+error object killed by verdict-source, and dropping the response size cap killed by max-bytes. A
+seventh, accepting plain HTTP to a non-loopback address, is killed by tls-loopback. The last line
+reads ACCEPTANCE PASSED, baseline safe, every mutation applied, reached, killed,
+isolated.](docs/img/acceptance.png)
+
+That is the whole argument of this repository in one screen. The seven mutations are applied to the
+runner that actually ships, not to a copy of it, and each one has to be reached and then killed by a
+named check. A mutation that merely crashes does not count, because it never exercised the unsafe
+path. The run above took under two seconds, made no API call and spent no quota.
+
 | Skill | Use it when |
 |---|---|
 | `grill-me-codex` | You have an idea. Claude interviews you until intent is locked, *then* a second model attacks the plan. |
@@ -72,8 +87,9 @@ Edit* — which still includes Bash, and `echo x > file` writes perfectly well. 
 ## Install
 
 ```bash
-git clone <this repo> && cd plan-hardening
-cp -r grill-me-codex grill-with-docs-codex codex-review codex-build ~/.claude/skills/
+git clone https://github.com/Joshua-Anojulu/plan-hardening && cd plan-hardening
+mkdir -p ~/.claude/skills
+cp -r skills/* ~/.claude/skills/
 cp REVIEWERS.md ~/.claude/skills/
 cp -r scripts ~/.claude/skills/
 ```
@@ -93,6 +109,7 @@ an API key, depending on which adapters you enable.
 ```bash
 scripts/test-matrix.sh            # 55 mechanical tests, no API calls, no quota
 scripts/sync-reviewers.sh --check # every installed skill carries an identical bundle
+scripts/test-install.sh           # the install block above, run into a throwaway HOME
 scripts/acceptance-readonly.sh <adapter>   # sandbox proof for a repo reviewer
 scripts/acceptance-plainapi.sh             # mutation proof for the plan-only runner
 ```
@@ -102,6 +119,13 @@ runner seven ways and requires every mutation to be **applied, reached, killed a
 mutated runner that merely crashes doesn't count as a kill, because it never exercised the unsafe
 path. Both tests exist in their current form because earlier versions of them passed while proving
 nothing.
+
+`test-install.sh` is there for a duller reason. The install block in this README was wrong until
+December 2026: it copied four skill directories from the repository root, where they have never
+been; they live under `skills/`. `cp` prints its failure and carries on, so the two lines after it succeeded,
+the install looked like it had worked, and the first sign of trouble was a slash command that did
+not exist. The test now lifts the commands out of the README itself and runs them into a throwaway
+HOME, so the text and the behaviour cannot drift apart again.
 
 ## Limitations, stated plainly
 
