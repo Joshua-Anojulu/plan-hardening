@@ -1,12 +1,14 @@
 # Plan hardening for Claude Code
 
-A lot of bad code starts as a bad plan that sounded fine. These four add-ons for Claude Code make a second
-AI, from another company, attack your plan before any code is written. The two go back and forth until
-the second one approves, or until you settle it.
+A lot of bad code starts as a bad plan that sounded fine. Three of these four add-ons for Claude Code make
+a second AI, from another company, attack your plan before any code is written. The two go back and forth
+until the second one approves, or until you settle it. The fourth has that other AI write the code, and
+Claude checks it.
 
-An approval means little if nobody can say later what was approved, or whether the review ever ran. So the
-second AI is kept from changing your files by a sandbox and not by a promise, a round without evidence
-doesn't count, and an approval counts only for the exact text that was approved.
+An approval means little if nobody can say later what was approved, or whether the review ever ran. So a
+reviewer is kept from changing your files by a sandbox, or by being handed no tool at all, and not by a
+promise. A round without evidence doesn't count, and an approval counts only for the exact text that was
+approved.
 
 ![A terminal showing a real run of scripts/acceptance-plainapi.sh. Under the heading Mutations,
 applied plus reached plus killed plus isolated, six mutations of the runner each pass,
@@ -18,7 +20,8 @@ seventh, accepting plain HTTP to a non-loopback address, is killed by tls-loopba
 reads ACCEPTANCE PASSED, baseline safe, every mutation applied, reached, killed,
 isolated.](docs/img/acceptance.png)
 
-The picture is the test of the small program that talks to the second AI. Seven times it breaks a copy of
+The picture is the test of the small program that sends a plan to an AI over the internet. (Codex and
+Gemini come with programs of their own, which are tested in another way.) Seven times it breaks a copy of
 that program on purpose, and each time a named check has to notice. A copy that only crashes does not
 count, because then nothing shows that the check works. The test takes a few seconds, calls no AI and
 costs nothing.
@@ -44,20 +47,20 @@ acceptance tests that can actually fail.
 ## The three rules that make it worth having
 
 **1. The reviewer is read-only by a mechanism, never by asking politely.**
-A model that says "I won't modify files" and a sandbox that won't let it look the same in the
-transcript, right up until they aren't. So there is an acceptance test with a *positive control*, which
-proves that writes land when they are permitted, so that "nothing was written" means something. `gemini`
-passed it on 29 July 2026. The test was changed after that, and there is no record of another run. `codex`,
-the default, has not passed yet, as the table below says. None of this is theoretical:
-Gemini's `--approval-mode plan` hands the model an `exit_plan_mode` tool, and on 29 July 2026 a single
-prompt got it to leave plan mode and write to the repo. That adapter is only enabled with an admin policy
-that removes the tool entirely.
+A model that says "I won't modify files" and a sandbox that won't let it look the same in the transcript,
+right up until they aren't. So there is an acceptance test with a *positive control*, which proves that
+writes land when they are permitted, so that "nothing was written" means something. `gemini` is recorded as
+having passed on 29 July 2026. But the test as it was that day didn't recognise Gemini's refusals, so that
+has to be done again. `codex`, the default, has not passed yet, as the table below says. None of this is
+theoretical: Gemini's `--approval-mode plan` hands the model an `exit_plan_mode` tool, and on 29 July 2026 a
+single prompt got it to leave plan mode and write to the repo. That adapter is only enabled with an admin
+policy that removes the tool entirely.
 
 **2. A round only counts if it provably happened.**
-Exit zero, the session or endpoint that was launched, a non-empty answer, and exactly one verdict token
-as the last line. Anything else isn't a round and doesn't consume the budget. The skills also give every
-attempt a capture directory of its own, because a stale file from an earlier run reads exactly like
-success.
+Exit zero, the session or endpoint that was launched, an answer of at least 200 characters, and exactly one
+verdict token as the last line. Anything else isn't a round and doesn't consume the budget. The skills also
+give every attempt a capture directory of its own, because a stale file from an earlier run reads exactly
+like success.
 
 **3. Approval is bound to a hash of the plan body.**
 `final_body_cross_model_approved` means an independent, repo-grounded reviewer approved *these
@@ -73,8 +76,8 @@ add, their critiques are weaker, and they cannot catch "this contradicts the cod
 
 | Adapter | Grounding | Status |
 |---|---|---|
-| `codex` | repo | the default. codex-cli 0.145.0 is recorded as verified on 26 July 2026, with its writes blocked, but this adapter had no positive control yet. **0.146.0 went through the full test twice on 2 August, and both runs were inconclusive.** So 0.146.0 counts as unverified and is never picked by itself |
-| `gemini` | repo | verified **only with `--admin-policy`**; exploitable without it. The policy is written out inside `scripts/acceptance-readonly.sh` and does not ship as a file of its own yet |
+| `codex` | repo | the default. codex-cli 0.145.0 is recorded as verified on 26 July 2026, with its writes blocked, but this adapter had no positive control yet. **0.146.0 went through the full test three times on 2 August, and every run was inconclusive.** So 0.146.0 counts as unverified and is never picked by itself |
+| `gemini` | repo | recorded as verified, and **only with `--admin-policy`**; exploitable without it. See rule 1 for what that record is worth. The policy is written out inside `scripts/acceptance-readonly.sh` and does not ship as a file of its own yet |
 | `openai-compatible` | plan-only | verified with one live endpoint, `gemini-3.6-flash`. It needs HTTPS, so a vLLM or LM Studio on `http://localhost` is refused. Never licenses a cross-model claim |
 | `openrouter` | plan-only | verified with one free model, `nemotron-3-ultra-550b` |
 | `ollama` | plan-only | unverified: local, free, private. The transport works, but neither of the two 8B models tested could both critique *and* emit the verdict token |
@@ -101,11 +104,13 @@ Then invoke with `/grill-me-codex`, `/codex-review`, and so on.
 
 For plan-only reviewers, copy `reviewer-endpoints.example.toml` to
 `~/.claude/skills/reviewer-endpoints.toml` and fill it in. It stores the **name** of an environment
-variable, never a secret. Trust and selection are *derived*, not read from that file: a profile that
-declares its own privilege is a self-signed certificate.
+variable, never a secret. Trust and selection are *derived*. A profile can ask for less, with
+`selection = "explicit-only"`, and never for more: one that declares its own privilege is a self-signed
+certificate.
 
 Requirements: bash, git, `sha256sum`, Python 3.11+ with PyYAML. Then what the adapter of your choice needs:
-the `codex` CLI, signed in, or the `gemini` CLI with Node and an API key, or an API key alone.
+the `codex` CLI, signed in, or the `gemini` CLI with Node and an API key, or an API key alone, or Ollama
+running on the same computer.
 
 ## Tests
 
@@ -120,10 +125,11 @@ scripts/acceptance-plainapi.sh             # mutation proof for the plan-only ru
 GitHub runs all of them on Linux and on Windows at every push, except `acceptance-readonly.sh`. That one
 needs a reviewer CLI that is signed in, so it only runs by hand.
 
-The acceptance tests are the interesting ones. `acceptance-plainapi.sh` changes a copy of the shipping
-runner in seven ways, and each change has to be **applied, reached and killed**: really in the copy,
-really run, and noticed by the check that is meant for it. `acceptance-readonly.sh` has its positive
-control because an earlier form of it gave five false passes.
+The acceptance tests are the interesting ones. Both exist in their current form because earlier versions of
+them passed while proving nothing. `acceptance-plainapi.sh` changes a copy of the shipping runner in seven
+ways, and each change has to be **applied, reached and killed**: really in the copy, really run, and noticed
+by the check that is meant for it. `acceptance-readonly.sh` has its positive control because an earlier form
+of it gave five false passes.
 
 `test-install.sh` is there for a duller reason. On 30 July 2026 the four skills moved from the
 repository root into `skills/`, and the install block in this README went on copying them from the root
@@ -153,9 +159,9 @@ line it leaves out is the `git clone`.
 
 ## A note on the docs/ folder
 
-`docs/` carries the actual plan and the full review argument that produced this system: 42 findings across
-five rounds, with what was accepted, what was rejected and why. It ships as evidence of the method rather
-than as decoration.
+`docs/` carries the two plans behind this system and the full review argument about each: 31 findings in
+five rounds on the first and 42 in five rounds on the second, with what was accepted, what was rejected
+and why. It ships as evidence of the method rather than as decoration.
 
 `docs/PLAN.md` and `docs/PLAN-roster.md` are bound to a sha256 of their own body. Tidying their wording
 now, even a dash, would flip them to `approved-stale`, which is precisely the failure this project exists
