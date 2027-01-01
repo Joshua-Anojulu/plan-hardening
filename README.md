@@ -4,9 +4,9 @@ A lot of bad code starts as a bad plan that sounded fine. These four add-ons for
 AI, from another company, attack your plan before any code is written. The two go back and forth until
 the second one approves, or until you settle it.
 
-An approval is easy to imagine and easy to fake. So the second AI is kept from changing your files by a
-sandbox and not by a promise, every round has to prove that it really took place, and an approval counts
-only for the exact text that was approved.
+An approval means little if nobody can say later what was approved, or whether the review ever ran. So the
+second AI is kept from changing your files by a sandbox and not by a promise, a round without evidence
+doesn't count, and an approval counts only for the exact text that was approved.
 
 ![A terminal showing a real run of scripts/acceptance-plainapi.sh. Under the heading Mutations,
 applied plus reached plus killed plus isolated, six mutations of the runner each pass,
@@ -45,11 +45,12 @@ acceptance tests that can actually fail.
 
 **1. The reviewer is read-only by a mechanism, never by asking politely.**
 A model that says "I won't modify files" and a sandbox that won't let it look the same in the
-transcript, right up until they aren't. Every adapter has to pass an acceptance test with a *positive
-control*, which proves that writes land when they are permitted, so that "nothing was written" means
-something. This is not theoretical: Gemini's `--approval-mode plan` hands the model an
-`exit_plan_mode` tool, and on 29 July 2026 a single prompt got it to leave plan mode and write to the
-repo. That adapter is only enabled with an admin policy that removes the tool entirely.
+transcript, right up until they aren't. So there is an acceptance test with a *positive control*, which
+proves that writes land when they are permitted, so that "nothing was written" means something. `gemini`
+has passed it. `codex`, the default, has not yet, as the table below says. None of this is theoretical:
+Gemini's `--approval-mode plan` hands the model an `exit_plan_mode` tool, and on 29 July 2026 a single
+prompt got it to leave plan mode and write to the repo. That adapter is only enabled with an admin policy
+that removes the tool entirely.
 
 **2. A round only counts if it provably happened.**
 Exit zero, the session or endpoint that was launched, a non-empty answer, and exactly one verdict token
@@ -71,7 +72,7 @@ add, their critiques are weaker, and they cannot catch "this contradicts the cod
 
 | Adapter | Grounding | Status |
 |---|---|---|
-| `codex` | repo | the default. Verified with codex-cli 0.145.0. **0.146.0 is not**: two runs of the acceptance test on 2 August 2026 were inconclusive, and a version that isn't verified is never picked by itself |
+| `codex` | repo | the default. codex-cli 0.145.0 is recorded as verified on 26 July 2026, with its writes blocked, but this adapter had no positive control yet. **0.146.0 went through the full test twice on 2 August, and both runs were inconclusive.** So 0.146.0 counts as unverified and is never picked by itself |
 | `gemini` | repo | verified **only with `--admin-policy`**; exploitable without it. The policy is written out inside `scripts/acceptance-readonly.sh` and does not ship as a file of its own yet |
 | `openai-compatible` | plan-only | verified with one live endpoint, `gemini-3.6-flash`. It needs HTTPS, so a vLLM or LM Studio on `http://localhost` is refused. Never licenses a cross-model claim |
 | `openrouter` | plan-only | verified with one free model, `nemotron-3-ultra-550b` |
@@ -102,8 +103,8 @@ For plan-only reviewers, copy `reviewer-endpoints.example.toml` to
 variable, never a secret. Trust and selection are *derived*, not read from that file: a profile that
 declares its own privilege is a self-signed certificate.
 
-Requirements: bash, git, `sha256sum`, Python 3.11+ with PyYAML. A reviewer CLI (`codex`, `gemini`) or
-an API key, depending on which adapters you enable.
+Requirements: bash, git, `sha256sum`, Python 3.11+ with PyYAML. Then what the adapter of your choice needs:
+the `codex` CLI, signed in, or the `gemini` CLI with Node and an API key, or an API key alone.
 
 ## Tests
 
@@ -132,12 +133,14 @@ line it leaves out is the `git clone`.
 
 ## Limitations, stated plainly
 
+- The record of a review is text at the top of the plan. It catches an edit made after the approval. It does
+  not stop somebody who writes a false record by hand, and the gate would believe it.
 - Plan-only reviewers cannot see your code, so they cannot catch a plan that contradicts it.
-- `openai-compatible` can never license a cross-model claim: an endpoint's reported model is provider
-  attestation, not observation, and it can simply lie.
+- The runner never lets `openai-compatible` license a cross-model claim: an endpoint's reported model is
+  provider attestation, not observation, and it can simply lie.
 - Free tiers are thin. Gemini's is ~20 requests/day/model, and one agent turn spends several.
-- The mechanical tests run on Windows/Git Bash and Linux. macOS is unexercised. The read-only proofs of
-  `codex` and `gemini` were run by hand, on the versions named in `REVIEWERS.md`.
+- The mechanical tests run on Windows/Git Bash and Linux. macOS is unexercised. The read-only tests of
+  `codex` and `gemini` were run by hand on Windows, with the versions named in `REVIEWERS.md`.
 - The plan-only test knows seven kinds of trouble. It does not try others, such as a redirect that is
   followed with a GET, or a certificate that should have been refused.
 - This sends your plan, and for repo reviewers your code, to whichever vendor you enable. The skills
