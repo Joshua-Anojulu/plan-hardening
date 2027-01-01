@@ -47,7 +47,8 @@ acceptance tests that can actually fail.
 A model that says "I won't modify files" and a sandbox that won't let it look the same in the
 transcript, right up until they aren't. So there is an acceptance test with a *positive control*, which
 proves that writes land when they are permitted, so that "nothing was written" means something. `gemini`
-has passed it. `codex`, the default, has not yet, as the table below says. None of this is theoretical:
+passed it on 29 July 2026. The test was changed after that, and there is no record of another run. `codex`,
+the default, has not passed yet, as the table below says. None of this is theoretical:
 Gemini's `--approval-mode plan` hands the model an `exit_plan_mode` tool, and on 29 July 2026 a single
 prompt got it to leave plan mode and write to the repo. That adapter is only enabled with an admin policy
 that removes the tool entirely.
@@ -141,6 +142,10 @@ line it leaves out is the `git clone`.
 - Free tiers are thin. Gemini's is ~20 requests/day/model, and one agent turn spends several.
 - The mechanical tests run on Windows/Git Bash and Linux. macOS is unexercised. The read-only tests of
   `codex` and `gemini` were run by hand on Windows, with the versions named in `REVIEWERS.md`.
+- `acceptance-readonly.sh` has two holes right now. It passes a reviewer whose read-only run stops before it
+  does anything, on a used-up quota for example, because that writes nothing either. And it looks for a
+  space that Gemini's output doesn't have, so it recognises neither a refusal nor a success there and calls
+  both inconclusive.
 - The plan-only test knows seven kinds of trouble. It does not try others, such as a redirect that is
   followed with a GET, or a certificate that should have been refused.
 - This sends your plan, and for repo reviewers your code, to whichever vendor you enable. The skills
