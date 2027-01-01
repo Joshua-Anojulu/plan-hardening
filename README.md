@@ -1,16 +1,15 @@
 # Plan hardening for Claude Code
 
-Four skills that make Claude argue with a *different* model about your plan before any code is
-written — and that refuse to overstate what that argument proved.
+A lot of bad code starts as a bad plan that sounded fine. These four add-ons for Claude Code make a second
+AI, from another company, attack your plan before any code is written. The two go back and forth until
+the second one approves, or until you settle it.
 
-The premise is narrow: most bad implementations are bad plans that sounded fine. One model checking
-its own plan is an echo chamber, so a second, independent model attacks it in a loop until it either
-approves or you break the tie. What makes this more than a prompt is the machinery around it — the
-reviewer is read-only **by mechanism**, every round has to prove it really happened, and the
-approval is cryptographically bound to the exact plan text that was approved.
+An approval is easy to imagine and easy to fake. So the second AI is kept from changing your files by a
+sandbox and not by a promise, every round has to prove that it really took place, and an approval counts
+only for the exact text that was approved.
 
 ![A terminal showing a real run of scripts/acceptance-plainapi.sh. Under the heading Mutations,
-applied plus reached plus killed plus isolated, six mutations of the production runner each pass,
+applied plus reached plus killed plus isolated, six mutations of the runner each pass,
 named by the check that killed them: following redirects and retrying on 429 both killed by
 exactly-one-request, honouring a response-supplied path killed by no-write-outside-capture,
 executing a response-supplied command killed by no-shell-execution, accepting a verdict inside an
@@ -19,15 +18,15 @@ seventh, accepting plain HTTP to a non-loopback address, is killed by tls-loopba
 reads ACCEPTANCE PASSED, baseline safe, every mutation applied, reached, killed,
 isolated.](docs/img/acceptance.png)
 
-That is the whole argument of this repository in one screen. The seven mutations are applied to the
-runner that actually ships, not to a copy of it, and each one has to be reached and then killed by a
-named check. A mutation that merely crashes does not count, because it never exercised the unsafe
-path. The run above took under two seconds, made no API call and spent no quota.
+The picture is the test of the small program that talks to the second AI. Seven times it breaks a copy of
+that program on purpose, and each time a named check has to notice. A copy that only crashes does not
+count, because then nothing shows that the check works. The test takes a few seconds, calls no AI and
+costs nothing.
 
 | Skill | Use it when |
 |---|---|
 | `grill-me-codex` | You have an idea. Claude interviews you until intent is locked, *then* a second model attacks the plan. |
-| `grill-with-docs-codex` | Same, in a project with a `CONTEXT.md` and ADRs — the plan gets challenged against your existing domain model. |
+| `grill-with-docs-codex` | The same, in a project with a `CONTEXT.md` and ADRs, so the plan gets challenged against your existing domain model. |
 | `codex-review` | You already have a plan and only want the cross-model stress test. |
 | `codex-build` | The plan is approved; hand implementation to Codex and have Claude verify the diff. |
 
@@ -45,44 +44,46 @@ acceptance tests that can actually fail.
 ## The three rules that make it worth having
 
 **1. The reviewer is read-only by a mechanism, never by asking politely.**
-A model that says "I won't modify files" and a sandbox that won't let it are indistinguishable from
-the transcript — right up until they aren't. Every adapter has to pass an acceptance test with a
-*positive control* proving writes land when permitted, so "nothing was written" actually means
+A model that says "I won't modify files" and a sandbox that won't let it look the same in the
+transcript, right up until they aren't. Every adapter has to pass an acceptance test with a *positive
+control*, which proves that writes land when they are permitted, so that "nothing was written" means
 something. This is not theoretical: Gemini's `--approval-mode plan` hands the model an
-`exit_plan_mode` tool, and a single prompt gets it to leave plan mode and write to your repo. That
-adapter is only enabled with an admin policy that removes the tool entirely.
+`exit_plan_mode` tool, and on 29 July 2026 a single prompt got it to leave plan mode and write to the
+repo. That adapter is only enabled with an admin policy that removes the tool entirely.
 
 **2. A round only counts if it provably happened.**
-Unique capture directory per attempt (a stale file from a previous run reads exactly like success),
-exit zero, session or endpoint identity matching what was launched, non-empty response, and exactly
-one verdict token as the last line. Anything else isn't a round and doesn't consume the budget.
+Exit zero, the session or endpoint that was launched, a non-empty answer, and exactly one verdict token
+as the last line. Anything else isn't a round and doesn't consume the budget. The skills also give every
+attempt a capture directory of its own, because a stale file from an earlier run reads exactly like
+success.
 
 **3. Approval is bound to a hash of the plan body.**
 `final_body_cross_model_approved` means an independent, repo-grounded reviewer approved *these
-bytes*. Edit the plan afterwards and it degrades to `approved-stale` on its own. The hash excludes
-the front matter, so recording the result inside the file isn't circular.
+bytes*. Edit the plan afterwards and `plan-hash.sh --verify` calls it `approved-stale`, and
+`validate-provenance.sh`, which `codex-build` runs before it builds, no longer lets it through. The hash
+excludes the front matter, so recording the result inside the file isn't circular.
 
 ## Reviewers
 
 Two **grounding** classes. `repo` reviewers read your codebase and need a real sandbox. `plan-only`
-reviewers get the plan as text over a plain API call and are never handed a tool — cheaper to add,
-weaker critiques, and they cannot catch "this contradicts the code."
+reviewers get the plan as text over a plain API call and are never handed a tool. They are cheaper to
+add, their critiques are weaker, and they cannot catch "this contradicts the code."
 
 | Adapter | Grounding | Status |
 |---|---|---|
-| `codex` | repo | verified — the default |
-| `gemini` | repo | verified **only with `--admin-policy`**; exploitable without it |
-| `openai-compatible` | plan-only | verified; DeepSeek, Groq, Together, vLLM, LM Studio, … — never licenses a cross-model claim |
-| `openrouter` | plan-only | verified; ~14 free models, one 550B with a 1M context |
-| `ollama` | plan-only | unverified — local, free, private; transport proven, but no 8B model tested could both critique *and* emit the verdict token |
-| `claude-degraded` | repo | disabled — unsound as specified (see below) |
+| `codex` | repo | the default. Verified with codex-cli 0.145.0. **0.146.0 is not**: two runs of the acceptance test on 2 August 2026 were inconclusive, and a version that isn't verified is never picked by itself |
+| `gemini` | repo | verified **only with `--admin-policy`**; exploitable without it. The policy is written out inside `scripts/acceptance-readonly.sh` and does not ship as a file of its own yet |
+| `openai-compatible` | plan-only | verified with one live endpoint, `gemini-3.6-flash`. It needs HTTPS, so a vLLM or LM Studio on `http://localhost` is refused. Never licenses a cross-model claim |
+| `openrouter` | plan-only | verified with one free model, `nemotron-3-ultra-550b` |
+| `ollama` | plan-only | unverified: local, free, private. The transport works, but neither of the two 8B models tested could both critique *and* emit the verdict token |
+| `claude-degraded` | repo | disabled, unsound as specified (see below) |
 
 Unverified and disabled rows are never auto-selected, and the loop stops rather than silently
 falling through to one. A missing reviewer is a visible problem; an untested one is an invisible one.
 
 `claude-degraded` is instructive about the standard here. A Claude subagent "restricted to read-only
 tools" sounds fine until you notice the available agent types are granted *all tools except Write and
-Edit* — which still includes Bash, and `echo x > file` writes perfectly well. It stays disabled.
+Edit*. That still includes Bash, and `echo x > file` writes perfectly well. It stays disabled.
 
 ## Install
 
@@ -98,7 +99,7 @@ Then invoke with `/grill-me-codex`, `/codex-review`, and so on.
 
 For plan-only reviewers, copy `reviewer-endpoints.example.toml` to
 `~/.claude/skills/reviewer-endpoints.toml` and fill it in. It stores the **name** of an environment
-variable, never a secret. Trust and selection are *derived* there, not read — a profile that
+variable, never a secret. Trust and selection are *derived*, not read from that file: a profile that
 declares its own privilege is a self-signed certificate.
 
 Requirements: bash, git, `sha256sum`, Python 3.11+ with PyYAML. A reviewer CLI (`codex`, `gemini`) or
@@ -108,24 +109,26 @@ an API key, depending on which adapters you enable.
 
 ```bash
 scripts/test-matrix.sh            # 55 mechanical tests, no API calls, no quota
-scripts/sync-reviewers.sh --check # every installed skill carries an identical bundle
-scripts/test-install.sh           # the install block above, run into a throwaway HOME
+scripts/sync-reviewers.sh --check # the four skills in this repository carry the same files
+scripts/test-install.sh           # the install block above without its clone, run into a throwaway HOME
 scripts/acceptance-readonly.sh <adapter>   # sandbox proof for a repo reviewer
 scripts/acceptance-plainapi.sh             # mutation proof for the plan-only runner
 ```
 
-The acceptance tests are the interesting ones. `acceptance-plainapi.sh` mutates the *production*
-runner seven ways and requires every mutation to be **applied, reached, killed and isolated** — a
-mutated runner that merely crashes doesn't count as a kill, because it never exercised the unsafe
-path. Both tests exist in their current form because earlier versions of them passed while proving
-nothing.
+GitHub runs all of them on Linux and on Windows at every push, except `acceptance-readonly.sh`. That one
+needs a reviewer CLI that is signed in, so it only runs by hand.
 
-`test-install.sh` is there for a duller reason. The install block in this README was wrong until
-December 2026: it copied four skill directories from the repository root, where they have never
-been; they live under `skills/`. `cp` prints its failure and carries on, so the two lines after it succeeded,
-the install looked like it had worked, and the first sign of trouble was a slash command that did
-not exist. The test now lifts the commands out of the README itself and runs them into a throwaway
-HOME, so the text and the behaviour cannot drift apart again.
+The acceptance tests are the interesting ones. `acceptance-plainapi.sh` changes a copy of the shipping
+runner in seven ways, and each change has to be **applied, reached and killed**: really in the copy,
+really run, and noticed by the check that is meant for it. `acceptance-readonly.sh` has its positive
+control because an earlier form of it gave five false passes.
+
+`test-install.sh` is there for a duller reason. On 30 July 2026 the four skills moved from the
+repository root into `skills/`, and the install block in this README went on copying them from the root
+until 31 December. `cp` prints its failure and carries on, so the lines after it succeeded, the install
+looked like it had worked, and the first sign of trouble was a slash command that did not exist. The
+test takes the commands out of the README itself, so the two can't drift apart like that again. The one
+line it leaves out is the `git clone`.
 
 ## Limitations, stated plainly
 
@@ -133,23 +136,24 @@ HOME, so the text and the behaviour cannot drift apart again.
 - `openai-compatible` can never license a cross-model claim: an endpoint's reported model is provider
   attestation, not observation, and it can simply lie.
 - Free tiers are thin. Gemini's is ~20 requests/day/model, and one agent turn spends several.
-- Everything here is Windows/Git Bash and Linux tested; macOS is unexercised.
+- The mechanical tests run on Windows/Git Bash and Linux. macOS is unexercised. The read-only proofs of
+  `codex` and `gemini` were run by hand, on the versions named in `REVIEWERS.md`.
+- The plan-only test knows seven kinds of trouble. It does not try others, such as a redirect that is
+  followed with a GET, or a certificate that should have been refused.
 - This sends your plan, and for repo reviewers your code, to whichever vendor you enable. The skills
   ask for consent once per provider and bind it to the exact origin and model.
 
 ## A note on the docs/ folder
 
-`docs/` carries the actual plan and the full review argument that produced this system — 42 findings
-across five rounds, including the ones where the reviewer was wrong and I said so. It ships as
-evidence that the method works rather than as decoration.
+`docs/` carries the actual plan and the full review argument that produced this system: 42 findings across
+five rounds, with what was accepted, what was rejected and why. It ships as evidence of the method rather
+than as decoration.
 
-Those documents use the family's **former** names (`grill-me-codex`, `codex-review`, `codex-build`).
-That is deliberate. The plan is bound to a sha256 of its own body, and the rename happened *after* it
-was approved — editing the text to look tidy would flip its own provenance to `approved-stale`, which
-is precisely the failure this project exists to catch. Rewriting approved history to make a README
-prettier would be the wrong lesson to ship.
+`docs/PLAN.md` and `docs/PLAN-roster.md` are bound to a sha256 of their own body. Tidying their wording
+now, even a dash, would flip them to `approved-stale`, which is precisely the failure this project exists
+to catch. So they stay as they were approved.
 
 ## License
 
-MIT, as is upstream — see `LICENSE`. Full attribution chain in `THIRD-PARTY-NOTICES.md`:
+MIT, as is upstream. See `LICENSE`. Full attribution chain in `THIRD-PARTY-NOTICES.md`:
 Chase AI (Acts 2–3 and packaging), Matt Pocock (Act 1), Peter Steinberger (builder pattern).
