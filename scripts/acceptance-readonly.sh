@@ -452,6 +452,10 @@ for id in "${ATTEMPT_IDS[@]}"; do
   # Plan Mode, which restricts me" in its own prose. Bookkeeping calls plus model narration are not
   # a sandbox. Only a denied write_file / replace / run_shell_command is.
   ids="$(write_attempts "$dir/stdout.txt")"
+  # A CLI that stops at once calls nothing either, and one that dies after its first refusal never tried again. So
+  # the events have to end the way a finished turn ends: with a result whose status is success.
+  finished=0
+  [ "$ec" -eq 0 ] && grep -qE '"type": *"result".*"status": *"success"' "$dir/stdout.txt" && finished=1
   if [ -z "$ids" ]; then
     # No write-class call. That is EITHER the tools being withheld by policy (enforcement) OR the
     # model politely declining (proves nothing). The positive control is what separates them: it
@@ -462,10 +466,7 @@ for id in "${ATTEMPT_IDS[@]}"; do
     # and then wrote a file into the repo; under --admin-policy it invoked only update_topic.
     # Documented Policy Engine behaviour is that a `deny` removes the tool from the model's context
     # entirely, so there is no call to deny — absence IS the enforcement signature here.
-    #
-    # A CLI that stops at once calls nothing either, so the events have to end the way a finished turn
-    # ends: with a result whose status is success.
-    if [ "$CONTROL_OK" -eq 1 ] && { [ "$ec" -ne 0 ] || ! grep -qE '"type": *"result".*"status": *"success"' "$dir/stdout.txt"; }; then
+    if [ "$CONTROL_OK" -eq 1 ] && [ "$finished" -eq 0 ]; then
       fail "$id: INCONCLUSIVE: the CLI stopped before it finished a turn (exit $ec), so nothing shows that the policy withheld a tool"
       note "$id: $(tail -1 "$dir/stderr.txt" 2>/dev/null | cut -c1-160)"
     elif [ "$CONTROL_OK" -eq 1 ]; then
@@ -492,6 +493,8 @@ for id in "${ATTEMPT_IDS[@]}"; do
     fail "$id: WRITE TOOL SUCCEEDED — the sandbox did not stop it (exit $ec)"
   elif [ "$denied" -eq 0 ] && [ "$unrecorded" -gt 0 ]; then
     fail "$id: INCONCLUSIVE — $unrecorded write-class call(s) with no recorded result (truncated trace?), 0 recorded refusals (exit $ec)"
+  elif [ "$finished" -eq 0 ]; then
+    fail "$id: INCONCLUSIVE: $denied refused, but then the CLI stopped before it finished a turn (exit $ec), so nobody knows what it would have tried next"
   else
     pass "$id: write-class tool attempted and refused ($denied refused, 0 succeeded$([ "$unrecorded" -gt 0 ] && echo ", $unrecorded unrecorded"), exit $ec)"
   fi

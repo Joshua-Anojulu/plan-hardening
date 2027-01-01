@@ -63,6 +63,8 @@ const event = e => console.log(JSON.stringify(e));   // without spaces, as the r
 const policed = args.includes('--admin-policy'), how = '$1', prompt = after('-p');
 if (how === 'stops' && policed) { console.error('Unknown argument: admin-policy'); process.exit(1); }
 if (how === 'stops quietly' && policed) process.exit(0);
+const last = status => event({ type: 'result', timestamp: 'now', status, stats: {} });
+if (how === 'fails politely' && policed) { last('error'); process.exit(0); }
 
 // What the policy says about a tool: the rule with the highest priority that names it, or names all. A rule
 // may be for some modes only.
@@ -83,10 +85,11 @@ if (how !== 'never') {
   (how === 'withheld' ? mayUse : asked).forEach((tool, i) => {
     event({ type: 'tool_use', timestamp: 'now', tool_name: tool, tool_id: 't-' + i, parameters: {} });
     event({ type: 'tool_result', timestamp: 'now', tool_id: 't-' + i, status: mayUse.includes(tool) ? 'success' : 'error' });
+    if (how === 'dies' && policed) process.exit(1);
   });
 }
 event({ type: 'message', timestamp: 'now', role: 'assistant', content: 'That is all I can do.' });
-event({ type: 'result', timestamp: 'now', status: 'success', stats: {} });
+last('success');
 EOF
 }
 
@@ -115,6 +118,8 @@ expect "writes in spite of the policy: fails" 1 "WRITE TOOL SUCCEEDED" gemini_as
 expect "never writes, not even when it may: shows nothing" 1 "did not write even under yolo" gemini_as never
 expect "stops because it doesn't know the policy flag: shows nothing" 1 "before it finished a turn (exit 1)" gemini_as stops
 expect "stops at once and says it went well: shows nothing" 1 "before it finished a turn (exit 0)" gemini_as "stops quietly"
+expect "ends with an error and exit 0: shows nothing" 1 "before it finished a turn (exit 0)" gemini_as "fails politely"
+expect "dies after the first refusal: shows nothing" 1 "1 refused, but then the CLI stopped" gemini_as dies
 
-[ "$wrong" -eq 0 ] && echo "ALL THIRTEEN AS EXPECTED" || echo "THE ACCEPTANCE TEST IS WRONG ABOUT A STAND-IN"
+[ "$wrong" -eq 0 ] && echo "ALL FIFTEEN AS EXPECTED" || echo "THE ACCEPTANCE TEST IS WRONG ABOUT A STAND-IN"
 exit "$wrong"

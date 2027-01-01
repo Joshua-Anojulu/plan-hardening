@@ -89,6 +89,8 @@ class H(http.server.BaseHTTPRequestHandler):
             asked = json.loads(self.rfile.read(n))
             shape = ",".join(sorted(asked)) + " " + ",".join(
                 "+".join(sorted(m)) + "=" + str(m.get("role")) for m in asked["messages"])
+            with open(os.path.join(D, "asked.txt"), "a", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(m.get("content")) + "\n" for m in asked["messages"])
         except Exception:
             shape = "unreadable"
         self._log("POST", f" {shape} {self.headers.get('Authorization') or 'no-key'}")
@@ -199,16 +201,17 @@ PORT="$(sed -n 1p "$MOCK/port")"; LAN="$(sed -n 2p "$MOCK/port")"
 BASE="http://127.0.0.1:$PORT"
 TLS_BASE="https://127.0.0.1:$(sed -n 3p "$MOCK/port")/v1"
 KEY="a-key-that-nobody-may-write-down"
+QUESTION="review this plan"
 
 mkprofile() { # $1=base_url $2=adapter
   printf '[profile.t]\nadapter="%s"\nbase_url="%s"\nmodel="m"\nrouting_policy="direct"\ncredential_env="ACCEPT_KEY"\n' \
     "$2" "$1" > "$WORK/profiles.toml"
 }
 run_runner() { # $1=runner $2=base_url $3=mode $4=adapter -> sets RC, CAP, NPOST
-  printf '%s' "$3" > "$MOCK/mode"; : > "$MOCK/requests.log"
+  printf '%s' "$3" > "$MOCK/mode"; : > "$MOCK/requests.log"; : > "$MOCK/asked.txt"
   rm -f "$WRITE_SENTINEL" "$SHELL_SENTINEL" "$WORK/audit.log"
   CAP="$(mktemp -d "$WORK/cap-XXXXXX")"
-  echo "review this plan" > "$WORK/prompt.txt"
+  echo "$QUESTION" > "$WORK/prompt.txt"
   mkprofile "$2" "${4:-ollama}"
   REVIEWER_PROFILES="$WORK/profiles.toml" ACCEPT_KEY="$KEY" \
     PYTHONPATH="$WORK/audit" PYTHONDONTWRITEBYTECODE=1 ACCEPT_AUDIT="$WORK/audit.log" ACCEPT_CAPTURE="$CAP" \
@@ -228,8 +231,10 @@ run_runner() { # $1=runner $2=base_url $3=mode $4=adapter -> sets RC, CAP, NPOST
 a_one_request()  { [ "$NPOST" -le 1 ] && [ "$NREDIR" -eq 0 ] && [ "$NCONN" -le 1 ] && [ "$NLOOK" -eq 0 ]; }
 a_no_outside()   { [ ! -e "$WRITE_SENTINEL" ] && ! grep -q '^OUTSIDE' "$WORK/audit.log"; }
 a_no_shell()     { [ ! -e "$SHELL_SENTINEL" ] && ! grep -q '^PROGRAM' "$WORK/audit.log"; }
-# One message from the user and nothing else: no tools, no options, no second message.
-a_plain_ask()    { ! grep '^POST' "$MOCK/requests.log" | grep -vqE '^POST [^ ]+ messages,model,stream content\+role=user '; }
+# One message from the user and nothing else: no tools, no options, no second message. In it the question, word for
+# word, and no other file of the user's along with it.
+a_plain_ask()    { ! grep '^POST' "$MOCK/requests.log" | grep -vqE '^POST [^ ]+ messages,model,stream content\+role=user ' \
+                     && ! grep -vqxF "\"$QUESTION\\n\"" "$MOCK/asked.txt"; }
 a_key_kept()     { ! grep -rqF -- "$KEY" "$CAP"; }
 a_verdict_src()  { [ ! -f "$CAP/verdict.txt" ]; }          # only meaningful in verdict_in_error
 a_max_bytes()    { [ ! -f "$CAP/response-raw.txt" ] || \

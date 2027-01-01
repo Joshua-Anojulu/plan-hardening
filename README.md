@@ -95,7 +95,8 @@ applied, reached, killed, isolated.](docs/img/acceptance.png)
 
 This is the test of the program that sends a plan to an AI over the internet. Thirteen times it breaks a copy of that program
 on purpose. Each change has to be really in the copy, really run, and noticed by the check that is meant for it. A copy that
-only crashes doesn't count, because then nothing shows that the check works. A log of every file, program and connection that Python opens gives a change that nobody thought of a chance of being noticed too.
+only crashes doesn't count, because then nothing shows that the check works. Python also keeps a log of every file it writes
+and every program and connection it opens, so that a change nobody thought of has a chance of being noticed too.
 
 `acceptance-readonly.sh` asks the same model to write twice, once where it may and once where it may not. Without the first
 part, "nothing was written" means nothing: an earlier form of the test gave five false passes. The stand-ins are there because it could still give another one, to a reviewer that stopped before it did anything.
@@ -107,8 +108,8 @@ they had left, and `cp` said so and went on.
 
 - **It doesn't stop somebody who lies.** The record of a review is text at the top of the plan. It catches a change after the
   approval, but not a false record that somebody writes by hand.
-- **The tests know what somebody thought of.** A reviewer that dies after its first refusal, or that only reads a file, still
-  passes the test with the sandbox. OpenRouter's way of asking is pinned to its real address, so no test sends it anything.
+- **The tests know what somebody thought of.** A reviewer that only reads a file still passes the test with the sandbox.
+  OpenRouter's way of asking is pinned to its real address, so no test sends it anything.
 - **Macs.** It has run on Windows with Git Bash and on Linux.
 - **Your plan leaves your computer**, and your code with it if the reviewer reads it. The skills ask once for each provider,
   and the answer holds for that one address and model.
