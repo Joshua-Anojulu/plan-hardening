@@ -40,6 +40,7 @@ CURRENT_HASH="$(bash "$HERE/plan-hash.sh" "$FILE")" || {
   echo "validate-provenance: plan-hash.sh failed" >&2; exit 2; }
 
 "$PY" - "$FILE" "$CURRENT_HASH" "$MODE" <<'PYEOF'
+import re
 import sys
 
 try:
@@ -55,6 +56,10 @@ raw = open(path, encoding="utf-8", errors="replace").read().replace("\r\n", "\n"
 SCHEMA_VERSION = 2
 REQUIRED_ROUND_FIELDS = ("round", "reviewer", "model", "grounding", "qualifying",
                          "verdict", "body_sha256")
+# These two rows of REVIEWERS.md can never license a cross-model claim, whatever a round says about
+# itself: what an arbitrary endpoint calls its model is only its own word, and the degraded reviewer
+# is the same model that wrote the plan.
+NEVER_QUALIFYING = ("openai-compatible", "claude-degraded")
 
 def emit(state, code, reason):
     print(state)
@@ -65,10 +70,10 @@ def emit(state, code, reason):
 # ── Extract front matter ────────────────────────────────────────────────────────
 if not raw.startswith("---\n"):
     emit("none", 1, "no YAML front matter")
-end = raw.find("\n---", 3)
-if end == -1:
+end = re.compile("^---$", re.M).search(raw, 4)   # a whole line, as in plan-hash.sh
+if end is None:
     emit("malformed", 2, "front matter opened but never closed")
-front = raw[4:end + 1]
+front = raw[4:end.start()]
 
 try:
     meta = yaml.safe_load(front)
@@ -107,6 +112,8 @@ if schema_version == SCHEMA_VERSION:
             emit("malformed", 2, f"round {r['round']} has invalid grounding {r['grounding']!r}")
         if not isinstance(r["qualifying"], bool):
             emit("malformed", 2, f"round {r['round']} qualifying is not boolean")
+        if r["qualifying"] and r["reviewer"] in NEVER_QUALIFYING:
+            emit("malformed", 2, f"round {r['round']} calls {r['reviewer']} qualifying, which it can never be")
 
 approved = [r for r in rounds if isinstance(r, dict) and r.get("verdict") == "APPROVED"]
 

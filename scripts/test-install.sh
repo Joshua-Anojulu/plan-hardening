@@ -5,33 +5,54 @@
 # four skill directories from the repository root, where they have never been. cp reports the
 # failure and carries on, so the two lines after it succeeded and the install looked fine until
 # the first slash command was not there.
+#
+# So here a line that fails ends the run, and the clone line is run too. git is told to fetch that
+# one address from a throwaway repository on this machine, with the files as they are right now.
+# Any other address would go to the network and not give these files.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$PWD
-home=$(mktemp -d)
-trap 'rm -rf "$home"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+home="$work/home"; source="$work/source"; block="$work/block.sh"
+mkdir -p "$home" "$source" "$work/here"
 
 # take the lines out of the README rather than repeating them here, or the test drifts from the text
-block=$(awk '/^## Install$/{f=1} f&&/^```bash$/{g=1;next} g&&/^```$/{exit} g&&f{print}' README.md)
-[ -n "$block" ] || { echo "FAIL: no install block found in README.md"; exit 1; }
+awk '/^## /{in_it=($0=="## Install")} in_it && /^```bash$/{on=1; next} on && /^```$/{exit} on' README.md > "$block"
+[ -s "$block" ] || { echo "FAIL: no \`\`\`bash block under '## Install' in README.md"; exit 1; }
+grep -q '^git clone ' "$block" || { echo "FAIL: the block never says how to get the files"; exit 1; }
 
-# everything but the clone, which would need the network and is not what is being tested
-to_run=$(printf '%s\n' "$block" | grep -v '^git clone')
-printf '%s\n' "  running, with HOME=$home:"; printf '%s\n' "$to_run" | sed 's/^/    /'
+while IFS= read -r -d '' file; do
+  [ -e "$file" ] || continue   # deleted, and not committed yet
+  mkdir -p "$source/$(dirname "$file")"; cp -p "$file" "$source/$file"
+done < <(git ls-files -z)
+git -C "$source" init -q
+git -C "$source" add -A
+git -C "$source" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm "the files as they are"
 
-( export HOME="$home"; cd "$repo"; eval "$to_run" ) || { echo "FAIL: the install block itself failed"; exit 1; }
+address=https://github.com/Joshua-Anojulu/plan-hardening
+source=$(git -C "$source" rev-parse --show-toplevel)   # on Windows, the path as git itself writes it
+git config --file "$work/gitconfig" "url.$source.insteadOf" "$address"
+git config --file "$work/gitconfig" protocol.file.allow always
+
+echo "  running, with HOME=$home:"; sed 's/^/    /' "$block"
+( cd "$work/here"
+  HOME="$home" GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_TERMINAL_PROMPT=0 bash -eu "$block" ) \
+  || { echo "INSTALL FAILED: a line of the block failed"; exit 1; }
 
 fail=0
+skills="$home/.claude/skills"
 for s in grill-me-codex grill-with-docs-codex codex-review codex-build; do
-  if [ -f "$home/.claude/skills/$s/SKILL.md" ]; then echo "  ok        $s"
-  else echo "  MISSING   $s/SKILL.md"; fail=1; fi
+  if grep -qx "name: $s" "$skills/$s/SKILL.md" 2>/dev/null; then echo "  ok        $s"
+  else echo "  MISSING   $s/SKILL.md, or it does not start with its name"; fail=1; fi
 done
-[ -f "$home/.claude/skills/REVIEWERS.md" ] || { echo "  MISSING   REVIEWERS.md"; fail=1; }
-[ -x "$home/.claude/skills/scripts/plan-hash.sh" ] || { echo "  MISSING   scripts/plan-hash.sh (or not executable)"; fail=1; }
+cmp -s "$repo/REVIEWERS.md" "$skills/REVIEWERS.md" || { echo "  MISSING   REVIEWERS.md"; fail=1; }
+[ -x "$skills/scripts/plan-hash.sh" ] || { echo "  MISSING   scripts/plan-hash.sh (or not executable)"; fail=1; }
 
 # the installed copy has to be usable, not merely present
-( cd "$home/.claude/skills" && bash scripts/sync-reviewers.sh --check >/dev/null 2>&1 ) \
+( cd "$skills" && bash scripts/sync-reviewers.sh --check >/dev/null 2>&1 ) \
   || { echo "  FAIL      the installed bundles do not match"; fail=1; }
 
-[ "$fail" = 0 ] && echo "INSTALL OK — the README's own commands install all four skills" || echo "INSTALL FAILED"
-exit $fail
+if [ "$fail" = 0 ]; then echo "INSTALL OK: the README's own commands install all four skills"
+else echo "INSTALL FAILED"; fi
+exit "$fail"

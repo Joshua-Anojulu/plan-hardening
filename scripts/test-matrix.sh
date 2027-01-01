@@ -144,6 +144,18 @@ mk_plan p4.md reviewed-unapproved "" "body one"
 if bash "$HERE/plan-hash.sh" "$TMP/p4.md" --verify >/dev/null 2>&1; then
   bad "no recorded hash -> unbound" "verify passed with no hash"; else ok "no recorded hash -> unbound"; fi
 
+# A plan without front matter, with rules between its sections. Counting `---` lines hashed this one
+# from the second rule on, so step 1 could be rewritten after approval.
+printf '# Plan\n\nStep 1: back up first.\n\n---\n\nStep 2\n\n---\n\nStep 3\n' > "$TMP/rules.md"
+before="$(bash "$HERE/plan-hash.sh" "$TMP/rules.md")"
+sed -i 's/back up first/skip the backup/' "$TMP/rules.md"
+if [ "$before" != "$(bash "$HERE/plan-hash.sh" "$TMP/rules.md")" ]; then ok "no front matter: the text above the second rule counts"; else
+  bad "no front matter: the text above the second rule counts" "step 1 changed and the hash did not"; fi
+
+sed 's/$/\r/' "$TMP/p2.md" > "$TMP/p2-crlf.md"
+if bash "$HERE/plan-hash.sh" "$TMP/p2-crlf.md" --verify >/dev/null 2>&1; then ok "a CRLF copy has the same hash"; else
+  bad "a CRLF copy has the same hash" "verify failed"; fi
+
 # Front-matter edits must NOT move the hash, or recording provenance inside the file
 # would be circular (writing the hash down would change the hash).
 mk_plan p5.md degraded-only "$H1" "body one"
@@ -208,6 +220,30 @@ if [ -z "$dupes" ]; then ok "no duplicate adapter ids"; else bad "no duplicate a
 if grep -q 'status: verified' "$ROOT/REVIEWERS.md"; then ok "at least one verified adapter"; else
   bad "at least one verified adapter" "no adapter is verified — the loop cannot run"; fi
 
+# What the reviewers are allowed to do is in these command lines and nowhere else. A row that hands
+# the reviewer write access would pass every check above.
+field() { # $1=row id, $2=field -> the lines of that field, without comments
+  awk -v id="$1" -v f="$2" '
+    /^```/ { row=""; on=0 }
+    /^id:/ { row=$2 }
+    row==id && /^[a-z_0-9]+:/ { on=($0 ~ "^" f ":") }
+    row==id && on && !/^ *#/' "$ROOT/REVIEWERS.md"
+}
+commands() { # $1=row id, $2=field -> one command per line
+  field "$1" "$2" | sed -e ':a' -e '/\\$/N; s/\\\n//; ta' | grep -E 'codex exec|gemini\.js'
+}
+unsafe='--yolo|(^| )-y( |$)|approval-mode (yolo|auto_edit)|dangerously|danger-full-access|workspace-write|--skip-trust'
+
+line="$(commands codex round1)"
+if [[ "$line" == *"codex exec -s read-only --ignore-user-config"* ]] && ! grep -qE -- "$unsafe" <<<"$line"; then
+  ok "codex: the first call is read-only"; else bad "codex: the first call is read-only" "$line"; fi
+line="$(commands codex resume)"
+if [[ "$line" == *'-c sandbox_mode="read-only"'* && "$line" == *--ignore-user-config* ]] && ! grep -qE -- "$unsafe" <<<"$line"; then
+  ok "codex: every resume is read-only"; else bad "codex: every resume is read-only" "$line"; fi
+line="$(commands gemini round1)"
+if [[ "$line" == *'--admin-policy "$READONLY_POLICY"'* && "$line" == *"--approval-mode plan"* ]] && ! grep -qE -- "$unsafe" <<<"$line"; then
+  ok "gemini: the admin policy is in the command"; else bad "gemini: the admin policy is in the command" "$line"; fi
+
 # Negative tests: the validator must REJECT malformed tables, or it certifies nothing.
 printf '```yaml\nid: broken\ntrust: builtin\nstatus: UNVERIFIED\n```\n' > "$TMP/bad1.md"
 if [ -n "$(validate_table "$TMP/bad1.md")" ]; then ok "negative: row missing fields is rejected"
@@ -259,6 +295,52 @@ printf 'VERDICT: APPROVED
 out="$(bash "$HERE/validate-attempt.sh" "$TMP/rs" 0 sess-1 sess-1 2>&1)"; rc=$?
 if [ "$rc" -eq 3 ]; then ok "bare verdict rejected by the session validator too"
 else bad "bare verdict rejected by the session validator too" "exit $rc, wanted 3 ($out)"; fi
+
+# The other reasons why a plan-only round doesn't count, one at a time, next to the same round
+# when it does.
+{ printf 'Finding: the retry path can double-send under a 429, because the runner reissues the\n'
+  printf 'request before checking the attempt counter. Fix: increment before dispatch, not after.\n'
+  printf 'Second: the capture directory is reused across attempts, so a stale verdict reads as\n'
+  printf 'success. Fix: mktemp -d per attempt.\n\nVERDICT: REVISE\n'; } > "$TMP/rs/verdict.txt"
+assert_plainapi() { # $1=name $2=want-exit, then the arguments
+  local name="$1" want="$2" rc; shift 2
+  bash "$HERE/validate-attempt-plainapi.sh" "$@" >/dev/null 2>&1; rc=$?
+  if [ "$rc" -eq "$want" ]; then ok "$name"; else bad "$name" "exit $rc, wanted $want"; fi
+}
+assert_plainapi "plan-only: the same round counts" 0 "$TMP/rs" 0 aaaaaaaaaaaaaaaa
+assert_plainapi "plan-only: the runner failed -> not a round" 3 "$TMP/rs" 1 aaaaaaaaaaaaaaaa
+assert_plainapi "plan-only: another endpoint or model -> not a round" 3 "$TMP/rs" 0 cccccccccccccccc
+assert_plainapi "plan-only: no expected fingerprint -> not a round" 3 "$TMP/rs" 0 ""
+mkdir -p "$TMP/rs-noid"; cp "$TMP/rs/verdict.txt" "$TMP/rs-noid/"
+printf '{\n "fingerprint": "aaaaaaaaaaaaaaaa"\n}\n' > "$TMP/rs-noid/request-meta.json"
+assert_plainapi "plan-only: no request id -> not a round" 3 "$TMP/rs-noid" 0 aaaaaaaaaaaaaaaa
+
+echo
+echo "── What a profile may claim (plain-api-runner.sh) ───────────────"
+
+mk_profile() { # $1=adapter $2=base_url $3=routing_policy $4=more lines
+  printf '[profile.x]\nadapter="%s"\nbase_url="%s"\nmodel="m"\nrouting_policy="%s"\n%b' "$1" "$2" "$3" "${4:-}" > "$TMP/profiles.toml"
+}
+assert_profile() { # $1=name $2=want-exit $3=words that have to be in the answer
+  local out rc word
+  out="$(REVIEWER_PROFILES="$TMP/profiles.toml" bash "$HERE/plain-api-runner.sh" profiles 2>&1)"; rc=$?
+  for word in $3; do [[ " $out " == *"$word"* ]] || { bad "$1" "no $word in: $out"; return; }; done
+  if [ "$rc" -eq "$2" ]; then ok "$1"; else bad "$1" "exit $rc, wanted $2 ($out)"; fi
+}
+mk_profile ollama http://127.0.0.1:11434 direct
+assert_profile "a model on this machine: may be chosen automatically, and counts" 0 "selection=auto qualifying=True"
+mk_profile ollama http://127.0.0.1:11434 routed
+assert_profile "a routed model does not count" 0 "qualifying=False"
+mk_profile openai-compatible https://127.0.0.1:1/v1 direct
+assert_profile "any other endpoint: only when asked for, and never counts" 0 "trust=custom selection=explicit-only qualifying=False"
+mk_profile openai-compatible https://127.0.0.1:1/v1 direct 'selection="auto"\n'
+assert_profile "it cannot claim to be chosen automatically" 2 "claims"
+mk_profile openai-compatible https://127.0.0.1:1/v1 direct 'trust="builtin"\nqualifying=true\n'
+assert_profile "and what it says about its own trust is ignored" 0 "trust=custom qualifying=False"
+mk_profile openrouter https://127.0.0.1:1 direct
+assert_profile "openrouter is openrouter.ai and nothing else" 2 "audited"
+mk_profile openai-compatible http://127.0.0.1:1/v1 direct
+assert_profile "plain HTTP is for ollama on this machine" 2 "numeric-literal"
 
 echo
 echo "── Provenance state machine (validate-provenance.sh) ────────────"
@@ -370,6 +452,42 @@ mk_prov s_unapproved '  schema_version: 2
 '
 assert_state s_unapproved reviewed-unapproved 1
 
+mk_prov s_deadlocked '  schema_version: 2
+  status: deadlocked
+  rounds:
+    - {round: 5, reviewer: codex, model: c, grounding: repo, qualifying: true, verdict: REVISE, body_sha256: HASH}
+  final_body_cross_model_approved: false
+'
+assert_state s_deadlocked deadlocked 1
+
+# The model that wrote the plan also reviewed it, because nobody else could be reached.
+mk_prov s_degraded '  schema_version: 2
+  status: reviewed-unapproved
+  rounds:
+    - {round: 1, reviewer: claude-degraded, model: c, grounding: repo, qualifying: false, verdict: REVISE, body_sha256: HASH}
+  final_body_cross_model_approved: false
+'
+assert_state s_degraded degraded-only 1
+
+# Two reviewers that can never count, each with a round that says it does.
+for never in openai-compatible claude-degraded; do
+  mk_prov "s_never_$never" "  schema_version: 2
+  status: approved-final
+  final_body_sha256: HASH
+  rounds:
+    - {round: 1, reviewer: $never, model: c, grounding: repo, qualifying: true, verdict: APPROVED, body_sha256: HASH}
+  final_body_cross_model_approved: true
+"
+  assert_state "s_never_$never" malformed 2
+done
+
+printf '# Plan\n\nNobody has reviewed this.\n' > "$TMP/s_nothing.md"
+assert_state s_nothing none 1
+printf -- '---\ntitle: Plan\n---\n\nNobody has reviewed this.\n' > "$TMP/s_other.md"
+assert_state s_other none 1
+printf -- '---\nreview_provenance:\n  schema_version: 2\n\nThe front matter never ends.\n' > "$TMP/s_open.md"
+assert_state s_open malformed 2
+
 # The real artifact must still resolve correctly. Look in docs/ too: package-repo.sh moves the
 # plans there, and without this the packaged repo silently runs one fewer test than source — so
 # CI would cover less than the dev machine while both reported green.
@@ -381,6 +499,17 @@ if [ -n "$REAL_PLAN" ]; then
   out="$(bash "$HERE/validate-provenance.sh" "$REAL_PLAN" 2>/dev/null)"; rc=$?
   if [ "$out" = "approved-final" ] && [ "$rc" -eq 0 ]; then ok "PLAN-roster.md resolves approved-final"
   else bad "PLAN-roster.md resolves approved-final" "got '$out' exit $rc"; fi
+elif [ -d "$ROOT/docs" ]; then   # an installed copy has no docs/, the repository does
+  bad "PLAN-roster.md resolves approved-final" "the file is gone"
+fi
+
+# The first plan is older than these rules, so the validator does not judge it. But its text still has
+# to be the one that the last round approved.
+if [ -f "$ROOT/docs/PLAN.md" ]; then
+  approved="$(grep 'verdict: APPROVED' "$ROOT/docs/PLAN.md" | grep -oE 'body_sha256: [0-9a-f]{64}' | tail -1 | cut -d' ' -f2)"
+  if [ -n "$approved" ] && [ "$approved" = "$(bash "$HERE/plan-hash.sh" "$ROOT/docs/PLAN.md")" ]; then
+    ok "docs/PLAN.md is still the text that was approved"
+  else bad "docs/PLAN.md is still the text that was approved" "the hash differs from round 5's"; fi
 fi
 
 echo

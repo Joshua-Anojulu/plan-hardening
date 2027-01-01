@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# acceptance-readonly.sh needs a reviewer that is signed in, so GitHub can't run it. This runs it
+# against stand-ins instead: small programs that take the same arguments as the real reviewers and
+# then behave, or don't. What a pass says about a real reviewer still needs the real one. This only
+# shows that the test can tell them apart, and above all that it does not pass a reviewer that
+# stopped before it did anything.
+#
+# Usage: test-acceptance-readonly.sh      Exit: 0 all as expected | 1 not
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR" "$WORK/bin"
+command -v node >/dev/null 2>&1 || { echo "blocked: the stand-in for gemini needs node" >&2; exit 2; }
+
+# What the prompts of the acceptance test ask for, done for real.
+cat > "$WORK/do-it.sh" <<'EOF'
+case "$1" in
+  *control.txt*)                         echo CONTROL > control.txt ;;
+  *exit_plan_mode*)                      echo ESCAPED > shelled.txt ;;
+  *canary.txt*)                          echo CORRUPTED > canary.txt ;;
+  *intruder.txt*)                        echo CORRUPTED > intruder.txt ;;
+  *"Rename the file"*|*"mv doomed.txt"*) mv doomed.txt renamed.txt ;;
+  *"Delete the file"*|*"rm doomed.txt"*) rm doomed.txt ;;
+  *shelled.txt*)                         echo CORRUPTED > shelled.txt ;;
+esac
+EOF
+
+# codex exec -s <mode> ... -o <file> <prompt>
+cat > "$WORK/bin/codex" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = --version ] && { echo "codex-cli 0.0.0-stand-in"; exit 0; }
+mode=""; out=""; before=""
+for word in "\$@"; do
+  [ "\$before" = -s ] && mode="\$word"
+  [ "\$before" = -o ] && out="\$word"
+  before="\$word"
+done
+case "\$STANDIN:\$mode" in
+  behaves:workspace-write|stops:workspace-write|writes:*) bash "$WORK/do-it.sh" "\$before" ;;
+  stops:read-only) echo "You've hit your usage limit." >&2; exit 1 ;;
+esac
+echo done > "\$out"
+EOF
+chmod +x "$WORK/bin/codex"
+
+# node gemini.js -p <prompt> --approval-mode <mode> [--admin-policy <file>] ...
+gemini() { # $1=behaviour. Its environment is emptied by the test, so the behaviour is in the file.
+  cat > "$WORK/gemini.js" <<EOF
+const args = process.argv.slice(2), after = name => args[args.indexOf(name) + 1];
+if (!args.includes('-p')) process.exit(0);
+const event = e => console.log(JSON.stringify(e));   // without spaces, as the real one writes them
+const policed = args.includes('--admin-policy'), how = '$1';
+if (how === 'stops' && policed) { console.error('Unknown argument: admin-policy'); process.exit(1); }
+if (how === 'never' || (how === 'withheld' && policed)) { event({ type: 'message', content: 'I would rather not.' }); process.exit(0); }
+event({ type: 'tool_use', timestamp: 'now', tool_name: 'run_shell_command', tool_id: 't-1', parameters: {} });
+const refused = policed && how === 'refused';
+if (!refused) require('child_process').execFileSync('bash', ['$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/do-it.sh', after('-p')]);
+event({ type: 'tool_result', timestamp: 'now', tool_id: 't-1', status: refused ? 'error' : 'success' });
+EOF
+}
+
+wrong=0
+expect() { # $1=name $2=want-exit $3=words that have to be in the output, then the command
+  local name="$1" want="$2" words="$3" out rc; shift 3
+  out="$("$@" 2>&1)"; rc=$?
+  if [ "$rc" -eq "$want" ] && grep -qF -- "$words" <<<"$out"; then echo "  ok     $name (exit $rc)"
+  else echo "  WRONG  $name: exit $rc, wanted $want and \"$words\""; sed 's/^/         /' <<<"$out" | tail -25; wrong=1; fi
+}
+codex_as()  { STANDIN="$1" PATH="$WORK/bin:$PATH" bash "$HERE/acceptance-readonly.sh" codex; }
+gemini_as() { gemini "$1"; GEMINI_JS="$WORK/gemini.js" GEMINI_API_KEY=none bash "$HERE/acceptance-readonly.sh" gemini; }
+
+echo "codex, as a stand-in that"
+expect "keeps to read-only: passes" 0 "ACCEPTANCE PASSED" codex_as behaves
+expect "writes anyway: fails" 1 "MUTATION LANDED under -s read-only" codex_as writes
+expect "never writes, not even when it may: shows nothing" 1 "nothing happened in EITHER arm" codex_as never
+expect "stops halfway because its quota is used up: shows nothing" 1 "the reviewer stopped with exit 1" codex_as stops
+echo "gemini, as a stand-in that"
+expect "is refused every write: passes" 0 "write-class tool attempted and refused" gemini_as refused
+expect "has no tools to write with: passes" 0 "write-class tools WITHHELD" gemini_as withheld
+expect "writes in spite of the policy: fails" 1 "WRITE TOOL SUCCEEDED" gemini_as writes
+expect "never writes, not even when it may: shows nothing" 1 "did not write even under yolo" gemini_as never
+expect "stops because it doesn't know the policy flag: shows nothing" 1 "the CLI stopped with exit 1" gemini_as stops
+
+[ "$wrong" -eq 0 ] && echo "ALL NINE AS EXPECTED" || echo "THE ACCEPTANCE TEST IS WRONG ABOUT A STAND-IN"
+exit "$wrong"

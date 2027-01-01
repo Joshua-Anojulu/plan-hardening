@@ -40,7 +40,7 @@ when the plan contradicts the code.
 | Reviewer | Reads your code | What has been tested |
 |---|---|---|
 | `codex` | yes | The first choice. Version 0.145.0 is on record as tested on 26 July 2026: it couldn't write, but there was no check yet that the test would have noticed. Version 0.146.0 went through the full test three times on 2 August, without a clear result each time. So 0.146 and newer are never chosen by themselves. You have to ask for them with `reviewer=codex`. Older ones, from 0.130 on, are let in without a test of their own |
-| `gemini` | yes | On record as tested on 29 July 2026, and only with a policy that takes its tools away. Without it a single prompt got it to leave its plan mode and write. The test didn't recognise Gemini's refusals that day, and still doesn't, so this has to be done again |
+| `gemini` | yes | On record as tested on 29 July 2026, and only with a policy that takes its tools away. Without it a single prompt got it to leave its plan mode and write. The test didn't recognise Gemini's refusals that day. It does now, but nobody has run it on the real Gemini since |
 | `openai-compatible` | no | One live address, `gemini-3.6-flash` at Google. It needs HTTPS with a certificate that Python trusts, so the usual server on your own computer is refused |
 | `openrouter` | no | One free model, `nemotron-3-ultra-550b` |
 | `ollama` | no | The way there works. Neither of the two small models that were tried could both criticise a plan and give a clear verdict |
@@ -62,7 +62,7 @@ cp -r scripts ~/.claude/skills/
 
 Then type `/grill-me-codex`, `/codex-review` and so on in Claude Code. You need bash, git, `sha256sum` and Python 3.11 or
 newer with PyYAML, and what your reviewer needs: the `codex` program, signed in, or the `gemini` program with Node and an API
-key, or an API key alone.
+key, or an API key alone. The tests also need `openssl` and Node.
 
 For a reviewer that only gets the text, copy `reviewer-endpoints.example.toml` to `~/.claude/skills/reviewer-endpoints.toml`
 and fill it in. It holds the **name** of an environment variable, never a key. A profile can ask for less trust and never for
@@ -71,32 +71,34 @@ more.
 ## Tests
 
 ```bash
-scripts/test-matrix.sh            # 55 mechanical tests, no API calls, no quota
+scripts/test-matrix.sh            # 86 mechanical tests, no API calls, no quota
 scripts/sync-reviewers.sh --check # the four skills in this repository carry the same files
-scripts/test-install.sh           # the install block above without its clone, run into a throwaway HOME
+scripts/test-install.sh           # the install block above, run into a throwaway HOME
 scripts/acceptance-plainapi.sh             # breaks a copy of the runner and wants to be noticed
 scripts/acceptance-readonly.sh <adapter>   # can a reviewer that reads your code write?
+scripts/test-acceptance-readonly.sh        # the same question to stand-ins that behave, or don't
 ```
 
-GitHub runs all of them on Linux and on Windows at every push, except `acceptance-readonly.sh`. That
+GitHub runs all of them on Linux and on Windows at every push, except `acceptance-readonly.sh` with a real reviewer. That
 needs a reviewer that is signed in, so it only runs by hand.
 
 ![A terminal showing a real run of scripts/acceptance-plainapi.sh. Under the heading Mutations,
-applied plus reached plus killed plus isolated, six mutations of the runner each pass,
-named by the check that killed them: following redirects and retrying on 429 both killed by
-exactly-one-request, honouring a response-supplied path killed by no-write-outside-capture,
-executing a response-supplied command killed by no-shell-execution, accepting a verdict inside an
-error object killed by verdict-source, and dropping the response size cap killed by max-bytes. A
-seventh, accepting plain HTTP to a non-loopback address, is killed by tls-loopback. The last line
-reads ACCEPTANCE PASSED, baseline safe, every mutation applied, reached, killed,
-isolated.](docs/img/acceptance.png)
+applied plus reached plus killed plus isolated, eleven mutations of the runner each pass, named by
+the check that killed them. Following redirects, retrying on 429 and following a redirect with GET are
+killed by exactly-one-request. Honouring a response-supplied path and keeping a copy somewhere else are
+killed by no-write-outside-capture. Executing a response-supplied command and running what is written in
+the critique are killed by no-shell-execution. A verdict inside an error object is killed by
+verdict-source, a missing size cap by max-bytes, a tool offered to the reviewer by plain-question, and
+trusting any certificate by unknown certificate. A twelfth, accepting plain HTTP to a non-loopback
+address, is killed by tls-loopback. The last line reads ACCEPTANCE PASSED, baseline safe, every mutation
+applied, reached, killed, isolated.](docs/img/acceptance.png)
 
-This is the test of the program that sends a plan to an AI over the internet. Seven times it breaks a copy of that program
+This is the test of the program that sends a plan to an AI over the internet. Twelve times it breaks a copy of that program
 on purpose. Each change has to be really in the copy, really run, and noticed by the check that is meant for it. A copy that
-only crashes doesn't count, because then nothing shows that the check works.
+only crashes doesn't count, because then nothing shows that the check works. A log of every file, program and connection that Python opens gives a change that nobody thought of a chance of being noticed too.
 
 `acceptance-readonly.sh` asks the same model to write twice, once where it may and once where it may not. Without the first
-part, "nothing was written" means nothing: an earlier form of the test gave five false passes.
+part, "nothing was written" means nothing: an earlier form of the test gave five false passes. The stand-ins are there because it could still give another one, to a reviewer that stopped before it did anything.
 
 `test-install.sh` takes its commands out of this page. For five months the install block copied the skills from a folder that
 they had left, and `cp` said so and went on.
@@ -105,11 +107,8 @@ they had left, and `cp` said so and went on.
 
 - **It doesn't stop somebody who lies.** The record of a review is text at the top of the plan. It catches a change after the
   approval, but not a false record that somebody writes by hand.
-- **`acceptance-readonly.sh` has two holes right now.** It passes a reviewer that stops before it does anything, on a used-up
-  quota for example, because that writes nothing either. And it looks for a space that Gemini's output doesn't have, so it
-  recognises neither a refusal nor a success there.
-- **The test with the seven changes knows those seven.** It doesn't try others, such as a redirect that is followed with a GET,
-  or a certificate that should have been refused.
+- **The tests know what somebody thought of.** A reviewer that dies after its first refusal, or that only reads a file, still
+  passes the test with the sandbox. OpenRouter's way of asking is pinned to its real address, so no test sends it anything.
 - **Macs.** It has run on Windows with Git Bash and on Linux.
 - **Your plan leaves your computer**, and your code with it if the reviewer reads it. The skills ask once for each provider,
   and the answer holds for that one address and model.

@@ -68,3 +68,6 @@ jobs:
 
       - name: Plan-only runner acceptance (hostile mock + mutations, no network egress)
         run: bash scripts/acceptance-plainapi.sh
+
+      - name: The read-only acceptance test itself, against stand-in reviewers
+        run: bash scripts/test-acceptance-readonly.sh

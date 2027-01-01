@@ -19,14 +19,16 @@ MODE="${2:-print}"
 
 [ -f "$FILE" ] || { echo "plan-hash: no such file: $FILE" >&2; exit 2; }
 
-# Strip everything up to and including the SECOND `---` line. A file with no front
-# matter has no second `---`, so awk emits nothing and we hash the whole file instead.
+# Front matter is only there if the FIRST line is `---`, and it ends at the next one. Two things
+# follow, and both were wrong here once. A plan without front matter may use `---` as a rule
+# between its sections: counting rules hashed it from the second one on, so everything above
+# could be changed after approval. And the CR has to go before the lines are compared, or a CRLF
+# copy has no front matter at all and hashes to something else.
 body() {
-  if [ "$(grep -c '^---$' "$FILE" || true)" -ge 2 ]; then
-    awk 'BEGIN{c=0} /^---$/{c++; if(c==2){f=1; next}} f' "$FILE"
-  else
-    cat "$FILE"
-  fi | sed 's/\r$//'
+  sed 's/\r$//' "$FILE" | awk '
+    { line[NR] = $0 }
+    NR > 1 && !end && line[1] == "---" && $0 == "---" { end = NR }
+    END { for (i = end + 1; i <= NR; i++) print line[i] }'
 }
 
 HASH="$(body | sha256sum | cut -c1-64)"
