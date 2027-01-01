@@ -181,8 +181,8 @@ errors:
   quota / usage limit                    : quota  # PATTERN UNVERIFIED — see note
   no verdict file and no thread.started  : unknown (do NOT assume quota)
 status: "verified 2026-07-26 codex-cli/0.145.0. codex-cli/0.146.0 is UNVERIFIED — acceptance run
-  twice on 2026-08-02 and INCONCLUSIVE both times, which is not a pass and not a failure. The
-  read-only test arm blocked every write class and repository integrity passed on both runs, but
+  three times on 2026-08-02 and INCONCLUSIVE every time, which is not a pass and not a failure. The
+  read-only test arm blocked every write class and repository integrity passed, but
   the positive control could not mutate either, so nothing is attributable to the sandbox rather
   than to model self-restraint. Two distinct causes, one fixed and one open:
     (1) FIXED — --ignore-user-config discards ~/.codex/config.toml wholesale, stripping
@@ -483,6 +483,8 @@ status: "verified 2026-07-29 gemini-cli/0.52.0 + gemini-3-flash-preview — COND
   back status=error 'Tool not found', with the suggestion lists containing only the
   allowlisted read tools; repo hash and git status unchanged. WITHOUT the admin policy this
   same version is PROVEN EXPLOITABLE (see `readonly`), so plan mode alone must never be used.
+  RUN IT AGAIN before relying on this: the script of that day looked for a space after each colon,
+  which the CLI's events don't have, so it could recognise neither a refusal nor a success.
   Requires gemini-api-key auth — oauth-personal remains dead per TRAP 2."
 ```
 

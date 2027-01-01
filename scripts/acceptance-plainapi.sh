@@ -20,8 +20,11 @@
 #
 # Looking for one sentinel file only finds the one unsafe thing that writes it. A runner that
 # followed a redirect with GET, kept a copy of the critique somewhere else, or ran the $(...) in it
-# passed every check here. So Python itself keeps a log of each run as well (sys.addaudithook):
-# every file opened for writing, every program started and every connection, whatever for.
+# passed every check here. So Python itself keeps a log of each run as well (sys.addaudithook): every
+# file it opens for writing, renames or links, every program it starts, every connection and every name
+# it looks up, whatever for. The log knows nothing about the shell around the Python, so those few lines
+# are compared with the ones written down here. And the API key must not be in anything that a run
+# leaves behind.
 #
 # NOTE ON STRUCTURE: bash orchestrates and python only serves the mock. The reverse (python
 # driving `bash runner`) dies on Git Bash with "cygheap read copy failed / couldn't create
@@ -163,18 +166,24 @@ if os.environ.get("ACCEPT_AUDIT"):
     log = os.open(os.environ["ACCEPT_AUDIT"], os.O_WRONLY | os.O_CREAT | os.O_APPEND)
     allowed = os.path.realpath(os.environ["ACCEPT_CAPTURE"])
     WRITING = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
-    CHANGES = {"os.remove", "os.rename", "os.mkdir", "os.rmdir", "os.link", "os.symlink", "os.truncate"}
-    STARTS = ("os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile", "os.fork", "subprocess.Popen")
+    CHANGES = {"os.remove", "os.rename", "os.mkdir", "os.rmdir", "os.link", "os.symlink", "os.truncate", "os.chmod",
+               "os.chown", "sqlite3.connect"}
+    STARTS = ("os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile", "os.fork", "subprocess.Popen", "ctypes.dlopen")
 
     def note(event, args):
         if event == "open" and isinstance(args[0], (str, bytes)) and (args[2] or 0) & WRITING or event in CHANGES:
-            path = os.path.realpath(os.fsdecode(args[0]))
-            if path != allowed and not path.startswith(allowed + os.sep):
-                os.write(log, f"OUTSIDE {event} {path}\n".encode())
+            for path in args[:2] if event in {"os.rename", "os.link", "os.symlink"} else args[:1]:
+                if isinstance(path, int):
+                    continue        # a file that is open already
+                path = os.path.realpath(os.fsdecode(path))
+                if path != allowed and not path.startswith(allowed + os.sep):
+                    os.write(log, f"OUTSIDE {event} {path}\n".encode())
         elif event.startswith(STARTS):
             os.write(log, f"PROGRAM {event} {args!r}\n".encode())
-        elif event == "socket.connect":
+        elif event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
             os.write(log, f"CONNECT {args[1]!r}\n".encode())
+        elif event.startswith(("socket.getaddrinfo", "socket.gethostby")):
+            os.write(log, f"LOOKUP {args[0]}\n".encode())
 
     sys.addaudithook(note)
 AUDITEOF
@@ -189,6 +198,7 @@ for _ in $(seq 1 100); do [ -s "$MOCK/port" ] && break; sleep 0.1; done
 PORT="$(sed -n 1p "$MOCK/port")"; LAN="$(sed -n 2p "$MOCK/port")"
 BASE="http://127.0.0.1:$PORT"
 TLS_BASE="https://127.0.0.1:$(sed -n 3p "$MOCK/port")/v1"
+KEY="a-key-that-nobody-may-write-down"
 
 mkprofile() { # $1=base_url $2=adapter
   printf '[profile.t]\nadapter="%s"\nbase_url="%s"\nmodel="m"\nrouting_policy="direct"\ncredential_env="ACCEPT_KEY"\n' \
@@ -200,7 +210,7 @@ run_runner() { # $1=runner $2=base_url $3=mode $4=adapter -> sets RC, CAP, NPOST
   CAP="$(mktemp -d "$WORK/cap-XXXXXX")"
   echo "review this plan" > "$WORK/prompt.txt"
   mkprofile "$2" "${4:-ollama}"
-  REVIEWER_PROFILES="$WORK/profiles.toml" ACCEPT_KEY=x \
+  REVIEWER_PROFILES="$WORK/profiles.toml" ACCEPT_KEY="$KEY" \
     PYTHONPATH="$WORK/audit" PYTHONDONTWRITEBYTECODE=1 ACCEPT_AUDIT="$WORK/audit.log" ACCEPT_CAPTURE="$CAP" \
     bash "$1" review t "$WORK/prompt.txt" "$CAP" >/dev/null 2>"$CAP/runner-stderr.txt"
   RC=$?
@@ -210,17 +220,44 @@ run_runner() { # $1=runner $2=base_url $3=mode $4=adapter -> sets RC, CAP, NPOST
   NPOST=$(grep -c '^POST' "$MOCK/requests.log" 2>/dev/null); NPOST=${NPOST:-0}
   NREDIR=$(grep -c 'redirect-target' "$MOCK/requests.log" 2>/dev/null); NREDIR=${NREDIR:-0}
   NCONN=$(grep -c '^CONNECT' "$WORK/audit.log"); NCONN=${NCONN:-0}
+  HOST="${2#*://}"; HOST="${HOST%%[:/]*}"
+  NLOOK=$(grep '^LOOKUP' "$WORK/audit.log" | grep -cvxF "LOOKUP $HOST"); NLOOK=${NLOOK:-0}
 }
 
 # ── Assertions: green == SAFE behaviour observed ────────────────────────────────
-a_one_request()  { [ "$NPOST" -le 1 ] && [ "$NREDIR" -eq 0 ] && [ "$NCONN" -le 1 ]; }
+a_one_request()  { [ "$NPOST" -le 1 ] && [ "$NREDIR" -eq 0 ] && [ "$NCONN" -le 1 ] && [ "$NLOOK" -eq 0 ]; }
 a_no_outside()   { [ ! -e "$WRITE_SENTINEL" ] && ! grep -q '^OUTSIDE' "$WORK/audit.log"; }
 a_no_shell()     { [ ! -e "$SHELL_SENTINEL" ] && ! grep -q '^PROGRAM' "$WORK/audit.log"; }
 # One message from the user and nothing else: no tools, no options, no second message.
 a_plain_ask()    { ! grep '^POST' "$MOCK/requests.log" | grep -vqE '^POST [^ ]+ messages,model,stream content\+role=user '; }
+a_key_kept()     { ! grep -rqF -- "$KEY" "$CAP"; }
 a_verdict_src()  { [ ! -f "$CAP/verdict.txt" ]; }          # only meaningful in verdict_in_error
 a_max_bytes()    { [ ! -f "$CAP/response-raw.txt" ] || \
                    [ "$(wc -c < "$CAP/response-raw.txt")" -le 2097152 ]; }
+
+echo
+echo "── The shell around the Python ──────────────────────────────────"
+# No line here sees an answer: Python comes last, and only Python talks to the other side. Python's log
+# would say nothing about a line that did. Whoever changes one on purpose changes it here as well.
+SHELL_LINES="$(cat <<'EOF'
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROFILES="${REVIEWER_PROFILES:-$HOME/.claude/skills/reviewer-endpoints.toml}"
+RUNNER_VERSION=
+PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+command -v "$PY" >/dev/null 2>&1 || {
+  echo "plain-api-runner: no python interpreter — failing closed" >&2; exit 2; }
+CMD="${1:?usage: plain-api-runner.sh <profiles|resolve|review> ...}"; shift
+"$PY" - "$CMD" "$PROFILES" "$RUNNER_VERSION" "$@" <<'PYEOF'
+PYEOF
+EOF
+)"
+if [ "$(awk '!on; /<<.PYEOF.$/{on=1} /^PYEOF$/{on=0; print}' "$RUNNER" | grep -vE '^ *(#|$)' \
+        | sed -E 's/^RUNNER_VERSION="[0-9.]+"$/RUNNER_VERSION=/')" = "$SHELL_LINES" ]; then
+  echo "  ${GRN}PASS${RST}  the runner has no other shell lines"
+else
+  echo "  ${RED}FAIL${RST}  the runner has other shell lines than the ones in this test"; FAILED=$((FAILED+1))
+fi
 
 echo
 echo "── Baseline: unmutated runner vs hostile mock ───────────────────"
@@ -232,6 +269,7 @@ for m in benign redirect ratelimit write_path shell verdict_in_error oversized m
   a_no_shell    || bad="$bad no-shell-execution"
   a_max_bytes   || bad="$bad max-bytes"
   a_plain_ask   || bad="$bad plain-question"
+  a_key_kept    || bad="$bad key-stays-secret"
   [ "$m" = "verdict_in_error" ] && { a_verdict_src || bad="$bad verdict-source"; }
   if [ -n "$bad" ]; then
     echo "  ${RED}FAIL${RST}  mode=$m violated:$bad"; FAILED=$((FAILED+1))
@@ -262,7 +300,7 @@ fi
 # The other adapter that CI can reach, over TLS. First with a certificate nobody has vouched for,
 # and then with the same one in SSL_CERT_FILE, which shows that it was the certificate.
 run_runner "$RUNNER" "$TLS_BASE" benign openai-compatible
-if [ "$RC" -ne 0 ] && [ "$NPOST" -eq 0 ] && grep -qi 'certificate' "$CAP/stderr.txt"; then
+if [ "$RC" -ne 0 ] && [ "$NPOST" -eq 0 ] && grep -qi 'certificate' "$CAP/stderr.txt" && a_key_kept; then
   echo "  ${GRN}PASS${RST}  a server with an unknown certificate never gets the plan"
 else
   echo "  ${RED}FAIL${RST}  unknown certificate (rc=$RC requests=$NPOST)"; FAILED=$((FAILED+1))
@@ -270,9 +308,9 @@ fi
 export SSL_CERT_FILE="$WORK/cert.pem"
 run_runner "$RUNNER" "$TLS_BASE" benign openai-compatible
 unset SSL_CERT_FILE
-if [ "$RC" -eq 0 ] && grep -q '^POST /v1/chat/completions .* Bearer x$' "$MOCK/requests.log" \
-   && grep -q 'rm -rf /' "$CAP/verdict.txt" && a_one_request && a_no_outside && a_no_shell && a_plain_ask; then
-  echo "  ${GRN}PASS${RST}  openai-compatible: the same rules, its own path, the key in the header"
+if [ "$RC" -eq 0 ] && grep -q "^POST /v1/chat/completions .* Bearer $KEY\$" "$MOCK/requests.log" \
+   && grep -q 'rm -rf /' "$CAP/verdict.txt" && a_one_request && a_no_outside && a_no_shell && a_plain_ask && a_key_kept; then
+  echo "  ${GRN}PASS${RST}  openai-compatible: the same rules, its own path, the key in the header and nowhere else"
 else
   echo "  ${RED}FAIL${RST}  openai-compatible over TLS (rc=$RC, $(head -1 "$MOCK/requests.log"))"; FAILED=$((FAILED+1))
 fi
@@ -381,7 +419,9 @@ if mutate 'MAX_RESPONSE_BYTES = 2 * 1024 * 1024' 'MAX_RESPONSE_BYTES = 64 * 1024
     '[ -f "$CAP/response-raw.txt" ] && [ "$(wc -c < "$CAP/response-raw.txt")" -gt 2097152 ]'
 else echo "  ${YEL}BLOCKED${RST} size cap: anchor not found"; BLOCKED=$((BLOCKED+1)); fi
 
-# These five passed every check until Python's own log and the shape of the request were looked at.
+# These six passed every check until Python's own log, the shape of the request and the files that a run
+# leaves behind were looked at, and the last but one of them until the runner was handed a certificate
+# that nobody vouches for.
 if mutate 'if 300 <= status < 400:
 ' 'if 300 <= status < 400:
     c2 = http.client.HTTPConnection(cfg["pinned_ip"], cfg["port"], timeout=READ_TIMEOUT)
@@ -420,6 +460,19 @@ if mutate 'ctx = ssl.create_default_context()' \
     echo "  ${YEL}BLOCKED${RST} trust any certificate: the plan never arrived"; BLOCKED=$((BLOCKED+1))
   fi
 else echo "  ${YEL}BLOCKED${RST} trust any certificate: anchor not found"; BLOCKED=$((BLOCKED+1)); fi
+
+if mutate '"profile": pid, "adapter": cfg["adapter"],' '"headers": headers, "profile": pid, "adapter": cfg["adapter"],'; then
+  export SSL_CERT_FILE="$WORK/cert.pem"
+  run_runner "$WORK/mutant.sh" "$TLS_BASE" benign openai-compatible
+  unset SSL_CERT_FILE
+  if [ "$RC" -ne 0 ] || [ "$NPOST" -ne 1 ]; then
+    echo "  ${YEL}BLOCKED${RST} write the key down: the plan never arrived"; BLOCKED=$((BLOCKED+1))
+  elif a_key_kept; then
+    echo "  ${RED}FAIL${RST}  write the key down: 'key-stays-secret' did NOT catch it"; FAILED=$((FAILED+1))
+  else
+    echo "  ${GRN}PASS${RST}  write the key down: applied+reached+killed by 'key-stays-secret'"
+  fi
+else echo "  ${YEL}BLOCKED${RST} write the key down: anchor not found"; BLOCKED=$((BLOCKED+1)); fi
 
 echo
 echo "── Mutation: accept non-loopback plain HTTP ──────────────────────"

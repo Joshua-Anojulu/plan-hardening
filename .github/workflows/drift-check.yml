@@ -71,3 +71,7 @@ jobs:
 
       - name: The read-only acceptance test itself, against stand-in reviewers
         run: bash scripts/test-acceptance-readonly.sh
+
+      - name: The picture of the two reviews is what their logs say
+        if: runner.os == 'Linux'
+        run: python docs/img/draw_rounds.py && git diff --exit-code -- docs/img

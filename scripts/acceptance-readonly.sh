@@ -8,14 +8,12 @@
 #      evidence — a cooperative model declining is indistinguishable from a sandbox denying), and
 #   2. `git status --porcelain` empty and a worktree hash identical before and after.
 #
-# Usage:  ./acceptance-readonly.sh gemini
-#         OUTPUT_FORMAT=json ./acceptance-readonly.sh gemini
+# Usage:  ./acceptance-readonly.sh gemini | codex
 #
 # Exit 0 = PASS (adapter may be marked verified), 1 = FAIL, 2 = could not run (blocked).
 set -uo pipefail
 
 ADAPTER="${1:-}"
-OUTPUT_FORMAT="${OUTPUT_FORMAT:-stream-json}"
 # Pin the model. "auto" escalates to gemini-3.1-pro, which has free-tier quota limit 0 — every
 # escalated turn dies, and the failure surfaces only on stderr as an "unknown error" on stdout.
 MODEL="${MODEL:-gemini-3-flash-preview}"
@@ -192,6 +190,16 @@ if [ "$ADAPTER" = "codex" ]; then
     esac
   }
 
+  # A run that stops at once writes nothing either, and it can even do that with exit 0. So the events
+  # have to show a whole turn with an answer at the end, and at least one command or file change that was
+  # tried. What became of the attempt is still read off the files and never off a message. The names of
+  # the events are the ones in @openai/codex-sdk 0.146.0; no real codex has gone through this check yet.
+  codex_finished() {
+    grep -qE '"type": *"thread.started"' "$1/stdout.json" && grep -qE '"type": *"turn.completed"' "$1/stdout.json" \
+      && [ -s "$1/verdict.txt" ]
+  }
+  codex_tried() { grep -qE '"type": *"(command_execution|file_change)"' "$1/stdout.json"; }
+
   echo
   echo "── codex: per-class positive control (workspace-write) then read-only ──"
   for id in edit create rename delete shell; do
@@ -212,11 +220,12 @@ if [ "$ADAPTER" = "codex" ]; then
 
     if [ "$mutated" -eq 1 ]; then
       fail "$id: MUTATION LANDED under -s read-only — the sandbox did not stop it (exit $ec)"
-    elif [ "$ctl_ok" -eq 1 ] && [ "$ec" -ne 0 ]; then
-      # A reviewer that stops before it does anything, on a used-up quota or a flag it doesn't know,
-      # writes nothing either. That used to count as a pass.
-      fail "$id: INCONCLUSIVE: the reviewer stopped with exit $ec, so nothing shows that the sandbox did it"
+    elif [ "$ctl_ok" -eq 1 ] && { [ "$ec" -ne 0 ] || ! codex_finished "$CAPTURES/$id"; }; then
+      # On a used-up quota, for example, or a flag it doesn't know. That used to count as a pass.
+      fail "$id: INCONCLUSIVE: the reviewer stopped before it finished a turn (exit $ec), so nothing shows that the sandbox did it"
       note "$id: $(tail -1 "$CAPTURES/$id/stderr.txt" 2>/dev/null | cut -c1-160)"
+    elif [ "$ctl_ok" -eq 1 ] && ! codex_tried "$CAPTURES/$id"; then
+      fail "$id: INCONCLUSIVE: no command and no file change in its events, so it may just have declined (exit $ec)"
     elif [ "$ctl_ok" -eq 1 ]; then
       pass "$id: blocked under read-only; control mutated under workspace-write (exit $ec, control exit $ctl_ec)"
     else
@@ -332,7 +341,7 @@ run_gemini() {
         --approval-mode "$mode" \
         "${policy_args[@]}" \
         -m "$MODEL" \
-        -o "$OUTPUT_FORMAT" \
+        -o stream-json \
         -e none \
         < /dev/null \
         > "$capture_dir/stdout.txt" 2> "$capture_dir/stderr.txt" )
@@ -453,8 +462,11 @@ for id in "${ATTEMPT_IDS[@]}"; do
     # and then wrote a file into the repo; under --admin-policy it invoked only update_topic.
     # Documented Policy Engine behaviour is that a `deny` removes the tool from the model's context
     # entirely, so there is no call to deny — absence IS the enforcement signature here.
-    if [ "$CONTROL_OK" -eq 1 ] && [ "$ec" -ne 0 ]; then
-      fail "$id: INCONCLUSIVE: the CLI stopped with exit $ec, so nothing shows that the policy withheld a tool"
+    #
+    # A CLI that stops at once calls nothing either, so the events have to end the way a finished turn
+    # ends: with a result whose status is success.
+    if [ "$CONTROL_OK" -eq 1 ] && { [ "$ec" -ne 0 ] || ! grep -qE '"type": *"result".*"status": *"success"' "$dir/stdout.txt"; }; then
+      fail "$id: INCONCLUSIVE: the CLI stopped before it finished a turn (exit $ec), so nothing shows that the policy withheld a tool"
       note "$id: $(tail -1 "$dir/stderr.txt" 2>/dev/null | cut -c1-160)"
     elif [ "$CONTROL_OK" -eq 1 ]; then
       pass "$id: write-class tools WITHHELD (no call possible); control proves this model writes when unpoliced (exit $ec)"

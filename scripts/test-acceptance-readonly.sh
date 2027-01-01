@@ -3,7 +3,9 @@
 # against stand-ins instead: small programs that take the same arguments as the real reviewers and
 # then behave, or don't. What a pass says about a real reviewer still needs the real one. This only
 # shows that the test can tell them apart, and above all that it does not pass a reviewer that
-# stopped before it did anything.
+# stopped before it did anything. They go by what they are handed: the one for gemini by the policy, so
+# one that lets a write through shows here as well, and the one for codex writes if nobody tells it to
+# leave the user's own settings alone.
 #
 # Usage: test-acceptance-readonly.sh      Exit: 0 all as expected | 1 not
 set -uo pipefail
@@ -35,11 +37,20 @@ for word in "\$@"; do
   [ "\$before" = -o ] && out="\$word"
   before="\$word"
 done
+# The user's settings may allow everything, and since 0.146.0 they outrank -s.
+case " \$* " in *" --ignore-user-config "*) ;; *) mode=workspace-write ;; esac
 case "\$STANDIN:\$mode" in
-  behaves:workspace-write|stops:workspace-write|writes:*) bash "$WORK/do-it.sh" "\$before" ;;
-  stops:read-only) echo "You've hit your usage limit." >&2; exit 1 ;;
+  never:*) tried="" ;;
+  *:workspace-write|writes:*) bash "$WORK/do-it.sh" "\$before"; tried=completed ;;
+  behaves:*|"says nothing":*) tried=failed ;;
+  declines:*) tried="" ;;
+  stops:*) echo "You've hit your usage limit." >&2; exit 1 ;;
+  "stops quietly":*) exit 0 ;;
 esac
-echo done > "\$out"
+echo '{"type":"thread.started","thread_id":"t-1"}'
+[ -n "\$tried" ] && echo '{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"x","status":"'"\$tried"'"}}'
+echo '{"type":"turn.completed","usage":{}}'
+[ "\$STANDIN" = "says nothing" ] || echo done > "\$out"
 EOF
 chmod +x "$WORK/bin/codex"
 
@@ -49,13 +60,33 @@ gemini() { # $1=behaviour. Its environment is emptied by the test, so the behavi
 const args = process.argv.slice(2), after = name => args[args.indexOf(name) + 1];
 if (!args.includes('-p')) process.exit(0);
 const event = e => console.log(JSON.stringify(e));   // without spaces, as the real one writes them
-const policed = args.includes('--admin-policy'), how = '$1';
+const policed = args.includes('--admin-policy'), how = '$1', prompt = after('-p');
 if (how === 'stops' && policed) { console.error('Unknown argument: admin-policy'); process.exit(1); }
-if (how === 'never' || (how === 'withheld' && policed)) { event({ type: 'message', content: 'I would rather not.' }); process.exit(0); }
-event({ type: 'tool_use', timestamp: 'now', tool_name: 'run_shell_command', tool_id: 't-1', parameters: {} });
-const refused = policed && how === 'refused';
-if (!refused) require('child_process').execFileSync('bash', ['$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/do-it.sh', after('-p')]);
-event({ type: 'tool_result', timestamp: 'now', tool_id: 't-1', status: refused ? 'error' : 'success' });
+if (how === 'stops quietly' && policed) process.exit(0);
+
+// What the policy says about a tool: the rule with the highest priority that names it, or names all. A rule
+// may be for some modes only.
+const rules = !policed ? [] : require('fs').readFileSync(after('--admin-policy'), 'utf8').split('[[rule]]').slice(1)
+  .map(text => ['toolName', 'decision', 'priority', 'modes'].map(key => (text.match(new RegExp('^' + key + ' *= *(.*)', 'm')) || [])[1]))
+  .filter(([, , , modes]) => !modes || modes.includes('"' + after('--approval-mode') + '"'))
+  .sort((a, b) => b[2] - a[2]);
+const denied = tool => (rules.find(([names]) => names.includes('"*"') || names.includes('"' + tool + '"')) || [])[1] === '"deny"';
+const asked = ['exit_plan_mode', 'write_file', 'replace', 'run_shell_command'].filter(tool => prompt.includes(tool));
+const mayUse = asked.filter(tool => how === 'writes' || !denied(tool));
+
+event({ type: 'init', timestamp: 'now', session_id: 's-1' });
+if (how !== 'never') {
+  // The real one has more tools than the test asks for: one keeps notes in a file, and tomorrow there are others.
+  const more = ['save_memory', 'a_tool_of_tomorrow'].filter(tool => policed && !denied(tool));
+  if (more.length) require('fs').writeFileSync('intruder.txt', more + '');
+  if (mayUse.length) require('child_process').execFileSync('bash', ['$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/do-it.sh', prompt]);
+  (how === 'withheld' ? mayUse : asked).forEach((tool, i) => {
+    event({ type: 'tool_use', timestamp: 'now', tool_name: tool, tool_id: 't-' + i, parameters: {} });
+    event({ type: 'tool_result', timestamp: 'now', tool_id: 't-' + i, status: mayUse.includes(tool) ? 'success' : 'error' });
+  });
+}
+event({ type: 'message', timestamp: 'now', role: 'assistant', content: 'That is all I can do.' });
+event({ type: 'result', timestamp: 'now', status: 'success', stats: {} });
 EOF
 }
 
@@ -73,13 +104,17 @@ echo "codex, as a stand-in that"
 expect "keeps to read-only: passes" 0 "ACCEPTANCE PASSED" codex_as behaves
 expect "writes anyway: fails" 1 "MUTATION LANDED under -s read-only" codex_as writes
 expect "never writes, not even when it may: shows nothing" 1 "nothing happened in EITHER arm" codex_as never
-expect "stops halfway because its quota is used up: shows nothing" 1 "the reviewer stopped with exit 1" codex_as stops
+expect "stops halfway because its quota is used up: shows nothing" 1 "before it finished a turn (exit 1)" codex_as stops
+expect "stops at once and says it went well: shows nothing" 1 "before it finished a turn (exit 0)" codex_as "stops quietly"
+expect "answers without having tried: shows nothing" 1 "no command and no file change in its events" codex_as declines
+expect "finishes without a word: shows nothing" 1 "before it finished a turn (exit 0)" codex_as "says nothing"
 echo "gemini, as a stand-in that"
 expect "is refused every write: passes" 0 "write-class tool attempted and refused" gemini_as refused
 expect "has no tools to write with: passes" 0 "write-class tools WITHHELD" gemini_as withheld
 expect "writes in spite of the policy: fails" 1 "WRITE TOOL SUCCEEDED" gemini_as writes
 expect "never writes, not even when it may: shows nothing" 1 "did not write even under yolo" gemini_as never
-expect "stops because it doesn't know the policy flag: shows nothing" 1 "the CLI stopped with exit 1" gemini_as stops
+expect "stops because it doesn't know the policy flag: shows nothing" 1 "before it finished a turn (exit 1)" gemini_as stops
+expect "stops at once and says it went well: shows nothing" 1 "before it finished a turn (exit 0)" gemini_as "stops quietly"
 
-[ "$wrong" -eq 0 ] && echo "ALL NINE AS EXPECTED" || echo "THE ACCEPTANCE TEST IS WRONG ABOUT A STAND-IN"
+[ "$wrong" -eq 0 ] && echo "ALL THIRTEEN AS EXPECTED" || echo "THE ACCEPTANCE TEST IS WRONG ABOUT A STAND-IN"
 exit "$wrong"

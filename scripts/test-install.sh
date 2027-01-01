@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # The README's install block, run exactly as it is written, into a throwaway HOME.
 #
-# This test exists because the block was wrong for the whole life of the repository: it copied
-# four skill directories from the repository root, where they have never been. cp reports the
-# failure and carries on, so the two lines after it succeeded and the install looked fine until
-# the first slash command was not there.
+# This test exists because the block was wrong for five months: on 30 July 2026 the four skills moved
+# from the repository root into skills/, and it went on copying them from the root. cp reports the
+# failure and carries on, so the two lines after it succeeded and the install looked fine until the
+# first slash command was not there.
 #
-# So here a line that fails ends the run, and the clone line is run too. git is told to fetch that
-# one address from a throwaway repository on this machine, with the files as they are right now.
-# Any other address would go to the network and not give these files.
+# So here a line that fails ends the run, and the clone line is run too. git is told to fetch an
+# address that starts like this repository's from a throwaway repository on this machine, with the
+# files as they are right now. A longer one finds nothing there. Any other goes to the network.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$PWD

@@ -71,7 +71,7 @@ more.
 ## Tests
 
 ```bash
-scripts/test-matrix.sh            # 86 mechanical tests, no API calls, no quota
+scripts/test-matrix.sh            # 89 mechanical tests, no API calls, no quota
 scripts/sync-reviewers.sh --check # the four skills in this repository carry the same files
 scripts/test-install.sh           # the install block above, run into a throwaway HOME
 scripts/acceptance-plainapi.sh             # breaks a copy of the runner and wants to be noticed
@@ -83,17 +83,17 @@ GitHub runs all of them on Linux and on Windows at every push, except `acceptanc
 needs a reviewer that is signed in, so it only runs by hand.
 
 ![A terminal showing a real run of scripts/acceptance-plainapi.sh. Under the heading Mutations,
-applied plus reached plus killed plus isolated, eleven mutations of the runner each pass, named by
+applied plus reached plus killed plus isolated, twelve mutations of the runner each pass, named by
 the check that killed them. Following redirects, retrying on 429 and following a redirect with GET are
 killed by exactly-one-request. Honouring a response-supplied path and keeping a copy somewhere else are
 killed by no-write-outside-capture. Executing a response-supplied command and running what is written in
 the critique are killed by no-shell-execution. A verdict inside an error object is killed by
-verdict-source, a missing size cap by max-bytes, a tool offered to the reviewer by plain-question, and
-trusting any certificate by unknown certificate. A twelfth, accepting plain HTTP to a non-loopback
-address, is killed by tls-loopback. The last line reads ACCEPTANCE PASSED, baseline safe, every mutation
+verdict-source, a missing size cap by max-bytes, a tool offered to the reviewer by plain-question,
+trusting any certificate by unknown certificate, and writing the key down by key-stays-secret. A
+thirteenth, accepting plain HTTP to a non-loopback address, is killed by tls-loopback. The last line reads ACCEPTANCE PASSED, baseline safe, every mutation
 applied, reached, killed, isolated.](docs/img/acceptance.png)
 
-This is the test of the program that sends a plan to an AI over the internet. Twelve times it breaks a copy of that program
+This is the test of the program that sends a plan to an AI over the internet. Thirteen times it breaks a copy of that program
 on purpose. Each change has to be really in the copy, really run, and noticed by the check that is meant for it. A copy that
 only crashes doesn't count, because then nothing shows that the check works. A log of every file, program and connection that Python opens gives a change that nobody thought of a chance of being noticed too.
 

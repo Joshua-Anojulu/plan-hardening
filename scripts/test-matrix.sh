@@ -493,6 +493,10 @@ for skill in codex-review grill-me-codex grill-with-docs-codex; do
     grep 'Append the round to' "$text" | grep -qF "$field" || missing="$missing $field"
   done
   if [ -z "$missing" ]; then ok "$skill names what a round needs"; else bad "$skill names what a round needs" "missing:$missing"; fi
+  # An agent that finishes the record believes what it has just written, so the script has the last word.
+  if grep -E '^Finalise provenance in `PLAN_FILE`' "$text" | grep -qF 'verify it with `scripts/validate-provenance.sh "$PLAN_FILE"`'; then
+    ok "$skill has the validator look at the finished record"
+  else bad "$skill has the validator look at the finished record" "the line that finalises the record doesn't name it"; fi
 done
 
 printf '# Plan\n\nNobody has reviewed this.\n' > "$TMP/s_nothing.md"
