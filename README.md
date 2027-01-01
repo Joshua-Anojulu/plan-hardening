@@ -14,8 +14,8 @@ and none any more in the fifth. The [whole argument](docs/PLAN-REVIEW-LOG.md) ab
 An approval is worth little if nobody can say later what was approved, or whether the review ever ran. So three rules hold:
 
 1. **The reviewer can't change your files.** A sandbox stops it, or it gets no tool at all. Its word isn't enough.
-2. **A round without evidence isn't a round.** It needs a session that was really started, an answer of some length, and one
-   clear verdict at the end.
+2. **A round without evidence isn't a round.** It needs a trace of the call itself (for Codex and Gemini the session they
+   started), an answer of some length, and one clear verdict at the end.
 3. **An approval is sealed.** It holds for the exact text that was approved. Change a word of the plan, and it counts as
    not approved.
 
@@ -39,15 +39,16 @@ when the plan contradicts the code.
 
 | Reviewer | Reads your code | What has been tested |
 |---|---|---|
-| `codex` | yes | The first choice. Version 0.145.0 is on record as tested on 26 July 2026: it couldn't write, but there was no check yet that the test would have noticed. Version 0.146.0 went through the full test three times on 2 August, without a clear result each time. So 0.146 and newer are never chosen by themselves. You have to ask for them with `reviewer=codex` |
+| `codex` | yes | The first choice. Version 0.145.0 is on record as tested on 26 July 2026: it couldn't write, but there was no check yet that the test would have noticed. Version 0.146.0 went through the full test three times on 2 August, without a clear result each time. So 0.146 and newer are never chosen by themselves. You have to ask for them with `reviewer=codex`. Older ones, from 0.130 on, are let in without a test of their own |
 | `gemini` | yes | On record as tested on 29 July 2026, and only with a policy that takes its tools away. Without it a single prompt got it to leave its plan mode and write. The test didn't recognise Gemini's refusals that day, and still doesn't, so this has to be done again |
-| `openai-compatible` | no | One live address, `gemini-3.6-flash` at Google. It needs HTTPS, so a server on your own computer is refused |
+| `openai-compatible` | no | One live address, `gemini-3.6-flash` at Google. It needs HTTPS with a certificate that Python trusts, so the usual server on your own computer is refused |
 | `openrouter` | no | One free model, `nemotron-3-ultra-550b` |
 | `ollama` | no | The way there works. Neither of the two small models that were tried could both criticise a plan and give a clear verdict |
 
-Whatever hasn't passed is never chosen by itself. The loop stops and says so, because a reviewer that is missing is a visible
-problem and one that wasn't tested is an invisible one. That is also why Claude can't review its own plan here: its
-"read-only" helpers still have a shell, and `echo x > file` writes perfectly well. `REVIEWERS.md` has the details.
+A reviewer that hasn't passed is never chosen by itself, and neither is a version outside its range on record. The loop stops
+and says so, because a reviewer that is missing is a visible problem and one that wasn't tested is an invisible one. That is
+also why Claude can't review its own plan here: its "read-only" helpers still have a shell, and `echo x > file` writes
+perfectly well. `REVIEWERS.md` has the details.
 
 ## Install
 
