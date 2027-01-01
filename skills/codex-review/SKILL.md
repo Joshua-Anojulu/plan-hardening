@@ -36,6 +36,7 @@ Do real planning: read the relevant code, think through the approach, surface de
 ```markdown
 ---
 review_provenance:
+  schema_version: 2
   status: in-progress
   rounds: []
   historical_cross_model_review: false
@@ -104,7 +105,7 @@ Anything else is **not a round**: it does not consume `MAX_ROUNDS`, and it goes 
 
 **On a valid round:**
 1. Append to `LOG_FILE`: `## Round <n> — <reviewer-id>` (+ `(DEGRADED: same-model)` if the adapter is same-model) with the reviewer's model, CLI version and session id, then the full critique.
-2. Append the round to `review_provenance.rounds` in `PLAN_FILE` with its `body_sha256` — computed by `scripts/plan-hash.sh`, the sole definition. Nothing computes this hash inline.
+2. Append the round to `review_provenance.rounds` in `PLAN_FILE` with `schema_version: 2` and its `body_sha256`, computed by `scripts/plan-hash.sh`, the sole definition. Nothing computes this hash inline. Each round also records its own **`grounding`, `qualifying`, `reviewer`, `model`** at write time: `scripts/validate-provenance.sh` reads only the artifact, never the mutable profile file, so a round that does not carry these facts cannot be judged later.
 3. `APPROVED` → Step 6 (converged). `REVISE` → Claude decides **what's actually worth acting on** (Claude has final say — the reviewer advises, it does not command). Revise `PLAN_FILE`. Append `### Claude's response` + what changed, what was rejected, and why. Increment `ROUND`.
 4. `ROUND > MAX_ROUNDS` or `ATTEMPTS >= MAX_ATTEMPTS` → Step 6 (deadlock).
 

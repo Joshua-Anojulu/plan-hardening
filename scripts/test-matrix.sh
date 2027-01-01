@@ -481,6 +481,20 @@ for never in openai-compatible claude-degraded; do
   assert_state "s_never_$never" malformed 2
 done
 
+# What the skills tell the agent to write has to be what the validator asks for. One of them left out
+# the version, so every plan made with it counted as older than these rules and had to be confirmed.
+for skill in codex-review grill-me-codex grill-with-docs-codex; do
+  text="$ROOT/skills/$skill/SKILL.md"
+  [ -f "$text" ] || text="$ROOT/$skill/SKILL.md"   # an installed copy has no skills/ in between
+  awk '/^```markdown/ {on=1; next} on && /^```/ {exit} on' "$text" > "$TMP/s_from_$skill.md"
+  assert_state "s_from_$skill" in-progress 1
+  missing=""
+  for field in schema_version body_sha256 grounding qualifying reviewer model; do
+    grep 'Append the round to' "$text" | grep -qF "$field" || missing="$missing $field"
+  done
+  if [ -z "$missing" ]; then ok "$skill names what a round needs"; else bad "$skill names what a round needs" "missing:$missing"; fi
+done
+
 printf '# Plan\n\nNobody has reviewed this.\n' > "$TMP/s_nothing.md"
 assert_state s_nothing none 1
 printf -- '---\ntitle: Plan\n---\n\nNobody has reviewed this.\n' > "$TMP/s_other.md"

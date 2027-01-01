@@ -27,6 +27,7 @@ When the decision tree is resolved and we're aligned, **write the agreed plan to
 ```markdown
 ---
 review_provenance:
+  schema_version: 2
   status: in-progress
   rounds: []
   historical_cross_model_review: false

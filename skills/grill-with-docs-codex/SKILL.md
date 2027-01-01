@@ -107,6 +107,7 @@ When the decision tree is resolved, the glossary/ADRs are updated, and we're ali
 ```markdown
 ---
 review_provenance:
+  schema_version: 2
   status: in-progress
   rounds: []
   historical_cross_model_review: false
@@ -187,7 +188,7 @@ Run the adapter's `round1` / `resume` command into a **unique capture directory 
 
 **On a valid round:**
 1. Append `## Round <n> — <reviewer-id>` (+ `(DEGRADED: same-model)` where applicable) with model, CLI version, session id, then the full critique, to `LOG_FILE`.
-2. Append the round to `review_provenance.rounds` in `PLAN_FILE` with its `body_sha256` from `scripts/plan-hash.sh` — the sole definition. Never compute it inline.
+2. Append the round to `review_provenance.rounds` in `PLAN_FILE` with `schema_version: 2` and its `body_sha256` from `scripts/plan-hash.sh`, the sole definition. Never compute it inline. Each round also records its own **`grounding`, `qualifying`, `reviewer`, `model`** at write time: `scripts/validate-provenance.sh` reads only the artifact, never the mutable profile file, so a round that does not carry these facts cannot be judged later.
 3. `APPROVED` → Resolution. `REVISE` → Claude decides what's worth acting on (final arbiter), revises `PLAN_FILE`, appends `### Claude's response` (what changed / rejected + why), increments `ROUND`. **If a critique lands on domain language, update `CONTEXT.md` too** — the glossary is part of the artifact.
 4. `ROUND > MAX_ROUNDS` or `ATTEMPTS >= MAX_ATTEMPTS` → Resolution (deadlock).
 
@@ -227,7 +228,7 @@ choosing a weaker artifact knowingly, not discovering it at resolution.
 
 ### Resolution (you sign off)
 
-Finalise provenance in `PLAN_FILE` first: `final_body_cross_model_approved: true` **only** for an independent `APPROVED` over the hash of the **final** body (record `final_body_sha256`); `historical_cross_model_review` only where a verdict is bound to a recorded hash; set `status` (`approved-final` | `approved-stale` | `reviewed-unapproved` | `deadlocked` | `aborted` | `degraded-only` | `none` | `malformed`).
+Finalise provenance in `PLAN_FILE` first, then **verify it with `scripts/validate-provenance.sh "$PLAN_FILE"`** rather than trusting what you just wrote. `final_body_cross_model_approved: true` **only** for an independent `APPROVED` over the hash of the **final** body (record `final_body_sha256`); `historical_cross_model_review` only where a verdict is bound to a recorded hash; set `status` (`approved-final` | `approved-stale` | `reviewed-unapproved` | `deadlocked` | `aborted` | `degraded-only` | `none` | `malformed`).
 
 - **APPROVED:** present final plan + 3-bullet summary of what the two acts improved + round count. **Language rule: "cross-model" unqualified only when `final_body_cross_model_approved` is true** — historical-only is "reviewed by `<id>` on an earlier draft"; degraded rounds are named as same-model. Ask: implement now — Codex builds it (`/codex-build`), Claude builds it, or stop? No code during either act.
 - **Deadlock (cap hit, no APPROVED):** list unresolved points + Claude's counter-position; hand to user. Don't fake convergence.
