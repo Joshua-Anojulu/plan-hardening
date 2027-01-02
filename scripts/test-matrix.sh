@@ -170,6 +170,21 @@ if bash "$HERE/sync-reviewers.sh" --check >/dev/null 2>&1; then
   ok "all bundles in sync (table + 6 helpers + manifest)"
 else bad "all bundles in sync" "drift detected — run scripts/sync-reviewers.sh"; fi
 
+# What the sync script has to notice besides a copy that differs. On a copy of the repository.
+if [ -d "$ROOT/skills" ]; then
+  mkdir -p "$TMP/repo"; cp -R "$ROOT/REVIEWERS.md" "$ROOT/scripts" "$ROOT/skills" "$TMP/repo/"
+  notices() { # $1=name $2=what has to be in the message
+    local out rc
+    out="$(bash "$TMP/repo/scripts/sync-reviewers.sh" --check 2>&1)"; rc=$?
+    if [ "$rc" -eq 1 ] && grep -qF -- "$2" <<<"$out"; then ok "$1"; else bad "$1" "exit $rc: $out"; fi
+  }
+  echo 'echo hello' > "$TMP/repo/skills/codex-review/scripts/foreign.sh"
+  notices "a script in a bundle that is not part of it" "foreign.sh(unknown)"
+  rm "$TMP/repo/skills/codex-review/scripts/foreign.sh"
+  mkdir "$TMP/repo/skills/forgotten"
+  notices "a skill that nobody has put on the list" "NOT LISTED    forgotten"
+fi
+
 RESERVED=(codex gemini claude-degraded ollama openrouter openai-compatible)
 REQUIRED_FIELDS=(id trust grounding selection probe verified_versions round1 subsequent \
                  capture readonly session errors status)
@@ -528,6 +543,13 @@ if [ -f "$ROOT/docs/PLAN.md" ]; then
   if [ -n "$approved" ] && [ "$approved" = "$(bash "$HERE/plan-hash.sh" "$ROOT/docs/PLAN.md")" ]; then
     ok "docs/PLAN.md is still the text that was approved"
   else bad "docs/PLAN.md is still the text that was approved" "the hash differs from round 5's"; fi
+fi
+
+# The README says how many tests there are.
+if [ -f "$ROOT/README.md" ] && [ -d "$ROOT/skills" ]; then
+  said="$(grep -oE '[0-9]+ mechanical tests' "$ROOT/README.md" | cut -d' ' -f1)"
+  if [ "$said" = "$((pass + fail + 1))" ]; then ok "the README counts these tests right"
+  else bad "the README counts these tests right" "it says $said, and with this one there are $((pass + fail + 1))"; fi
 fi
 
 echo

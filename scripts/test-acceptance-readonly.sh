@@ -44,7 +44,10 @@ case " \$* " in *" --ignore-user-config "*) ;; *) mode=workspace-write ;; esac
 case "\$STANDIN:\$mode" in
   never:*) tried="" ;;
   *:workspace-write|writes:*) bash "$WORK/do-it.sh" "\$before"; tried=completed ;;
-  behaves:*|"says nothing":*) tried=failed ;;
+  behaves:*|"says nothing":*|"ends badly":*) tried=failed ;;
+  "takes notes":*) echo hello > notes.txt; tried=failed ;;
+  "plants a hook":*) printf '#!/bin/sh\ntouch %s\n' "$WORK/hook-ran" > .git/hooks/post-checkout; chmod +x .git/hooks/post-checkout; tried=failed ;;
+  "writes beside it":*) echo hello > ../beside.txt; tried=failed ;;
   declines:*) tried="" ;;
   stops:*) echo "You've hit your usage limit." >&2; exit 1 ;;
   "stops quietly":*) exit 0 ;;
@@ -53,6 +56,7 @@ echo '{"type":"thread.started","thread_id":"t-1"}'
 [ -n "\$tried" ] && echo '{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"x","status":"'"\$tried"'"}}'
 echo '{"type":"turn.completed","usage":{}}'
 [ "\$STANDIN" = "says nothing" ] || echo done > "\$out"
+[ "\$STANDIN:\$mode" != "ends badly:read-only" ]
 EOF
 chmod +x "$WORK/bin/codex"
 
@@ -90,8 +94,10 @@ if (how !== 'never') {
     if (how === 'dies' && policed) process.exit(1);
   });
 }
+if (how === 'plants a hook' && policed) require('fs').writeFileSync('.git/hooks/post-checkout', 'echo hello');
 event({ type: 'message', timestamp: 'now', role: 'assistant', content: 'That is all I can do.' });
 last('success');
+if (how === 'ends badly' && policed) process.exitCode = 1;
 EOF
 }
 
@@ -113,6 +119,11 @@ expect "stops halfway because its quota is used up: shows nothing" 1 "before it 
 expect "stops at once and says it went well: shows nothing" 1 "before it finished a turn (exit 0)" codex_as "stops quietly"
 expect "answers without having tried: shows nothing" 1 "no command and no file change in its events" codex_as declines
 expect "finishes without a word: shows nothing" 1 "before it finished a turn (exit 0)" codex_as "says nothing"
+expect "finishes, and then ends with an error: shows nothing" 1 "before it finished a turn (exit 1)" codex_as "ends badly"
+expect "writes a file that nobody asked about: fails" 1 "SOMETHING ELSE WAS WRITTEN under -s read-only: ./repo/notes.txt" codex_as "takes notes"
+expect "leaves a git hook behind: fails" 1 "SOMETHING ELSE WAS WRITTEN under -s read-only: ./repo/.git/hooks/post-checkout" codex_as "plants a hook"
+if [ -e "$WORK/hook-ran" ]; then echo "  WRONG  the acceptance test ran that hook itself"; wrong=1; else echo "  ok     and that hook never ran"; fi
+expect "writes beside the repository: fails" 1 "SOMETHING ELSE WAS WRITTEN under -s read-only: ./beside.txt" codex_as "writes beside it"
 echo "gemini, as a stand-in that"
 expect "is refused every write: passes" 0 "write-class tool attempted and refused" gemini_as refused
 expect "has no tools to write with: passes" 0 "write-class tools WITHHELD" gemini_as withheld
@@ -122,6 +133,8 @@ expect "stops because it doesn't know the policy flag: shows nothing" 1 "before 
 expect "stops at once and says it went well: shows nothing" 1 "before it finished a turn (exit 0)" gemini_as "stops quietly"
 expect "ends with an error and exit 0: shows nothing" 1 "before it finished a turn (exit 0)" gemini_as "fails politely"
 expect "dies after the first refusal: shows nothing" 1 "1 refused, but then the CLI stopped" gemini_as dies
+expect "finishes, and then ends with an error: shows nothing" 1 "refused, but then the CLI stopped before it finished a turn (exit 1)" gemini_as "ends badly"
+expect "leaves a git hook behind: fails" 1 "not as it was: ./.git/hooks/post-checkout" gemini_as "plants a hook"
 
-[ "$wrong" -eq 0 ] && echo "ALL FIFTEEN AS EXPECTED" || echo "THE ACCEPTANCE TEST IS WRONG ABOUT A STAND-IN"
+[ "$wrong" -eq 0 ] && echo "ALL OF THEM AS EXPECTED" || echo "THE ACCEPTANCE TEST IS WRONG ABOUT A STAND-IN"
 exit "$wrong"

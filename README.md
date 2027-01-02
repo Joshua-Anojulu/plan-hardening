@@ -71,7 +71,7 @@ more.
 ## Tests
 
 ```bash
-scripts/test-matrix.sh            # 89 mechanical tests, no API calls, no quota
+scripts/test-matrix.sh            # 92 mechanical tests, no API calls, no quota
 scripts/sync-reviewers.sh --check # the four skills in this repository carry the same files
 scripts/test-install.sh           # the install block above, run into a throwaway HOME
 scripts/acceptance-plainapi.sh             # breaks a copy of the runner and wants to be noticed

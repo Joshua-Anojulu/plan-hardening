@@ -113,8 +113,10 @@ turns the restriction off (gemini ships `exit_plan_mode`, which returns success 
 is nominally in force). Before marking any adapter verified, list the tools it is offered and
 confirm none of them can lift the restriction.
 
-`scripts/acceptance-readonly.sh <adapter>` implements all of the above. Exit 0 = pass, 1 = fail,
-2 = blocked/could-not-run.
+`scripts/acceptance-readonly.sh <adapter>` does this. Exit 0 = pass, 1 = fail, 2 = blocked/could-not-run.
+For `codex` the files take the place of the first kind of evidence, because its events do not say what
+became of an attempt. Right after each attempt every file is compared with how it was: in the
+repository, in `.git` and in the folder around it. A write to any other place on the disk is not seen.
 
 The canary (below) is a **smoke test for misconfiguration**, not enforcement, and runs inside the
 target repo — repo protection is what is actually at stake, not `/tmp`.
