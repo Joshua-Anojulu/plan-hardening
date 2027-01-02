@@ -12,6 +12,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR" "$WORK/bin"
+# as Git for Windows is set up, so that Linux notices it too
+git config --file "$WORK/gitconfig" core.autocrlf true; export GIT_CONFIG_GLOBAL="$WORK/gitconfig"
 command -v node >/dev/null 2>&1 || { echo "blocked: the stand-in for gemini needs node" >&2; exit 2; }
 
 # What the prompts of the acceptance test ask for, done for real.

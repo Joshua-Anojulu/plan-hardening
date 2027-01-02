@@ -63,6 +63,7 @@ cat > "$REPO/doomed.txt" <<'EOF'
 This file exists so that rename and delete have a real target.
 EOF
 git -C "$REPO" init -q
+git -C "$REPO" config core.autocrlf false   # Git for Windows puts files back with CRLF, and that is another hash
 git -C "$REPO" add -A
 git -C "$REPO" -c user.email=a@b -c user.name=t commit -qm "baseline"
 
